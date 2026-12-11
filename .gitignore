@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+# local staging for release kits; published as GitHub Release assets, never committed
+/releases/
+.pytest_cache/
+.ruff_cache/
+
+# uv / venv
+.venv/
+.build-venv/
+uv.lock
+
+# NMS save data must never be committed
+*.hg
+/vault/
+/sandbox/
+*.nmsvault
+# app config: may hold real Steam/Xbox account ids
+state.json
+accounts.ini
+
+# local agent-tool state
+.claude/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# test / type-check output
+.coverage
+htmlcov/
+.mypy_cache/
+
+# local secrets (never committed)
+.env
+.env.*
+
+# local files that stay out of the repo
+private/
+# one developer's own agent rules (machine and setup)
+.agent/rules/local.md

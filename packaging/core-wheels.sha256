@@ -1,0 +1,7 @@
+# The NMS Save Vault core wheels build_portable.ps1 -CoreWheel accepts: "<sha256>  <file name>",
+# the SHA-256 published with the wheel on its NMS Save Vault release. A new core wheel needs its
+# line here before a kit is built with it (RELEASING.md).
+10bc0fbc6fee29062fa23c62b99e9075e4895ae049e94564c60605ab26943823  nms_save_vault_core-0.7.1.2-py3-none-any.whl
+d061fda0677ad6d70a0f6d1099a3a041122ddb3cb59aa8f033ad6b20afeb311c  nms_save_vault_core-0.7.2-py3-none-any.whl
+bffcaae2060be13e733a8aa30afcbb63123535f4de0738b77295c58b1a46d40d  nms_save_vault_core-0.7.2.1-py3-none-any.whl
+d9f7239b3c1914597702a929bb422244d561520df67e71a2360d8e532fcf038e  nms_save_vault_core-0.7.3-py3-none-any.whl
