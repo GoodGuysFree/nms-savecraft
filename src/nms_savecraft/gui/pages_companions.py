@@ -1,5 +1,6 @@
 """The Companions & Eggs page (for the official release: "Companions & Eggs
-page"). A save's main game: its companion slots (30; 18 in older saves), the locked ones too,
+page"). One game of a save (a save holding a main game and an expedition: the one the Game
+choice shows): its companion slots (30; 18 in older saves), the locked ones too,
 its battle team, and its 18 eggs with when each hatches and whether its item is where the game
 looks (Egg check), each drawn as the game draws the creature (the game's data). Drag a
 companion onto another slot to move it there (one there swaps places); Move to slot...,
@@ -18,6 +19,7 @@ from nms_save_vault.core import api
 
 from .. import companions, edits, eggcheck, pictures, present, saveindex, writer
 from . import actions, dots, itemactions, savelist
+from .gamechoice import GameChoice, both_games, game_for, note_words
 from .scrolling import Scrolled
 from .widgets import bind_context, FlowBar, card_keys, follow_save, popup, px, wrap_to
 
@@ -79,6 +81,8 @@ class CompanionsPage(ttk.Frame):
         self.snap = None
         self.saves: list = []
         self.shown = None
+        # the game shown (self.context); of a save with both, the one picked for it, by place
+        self._games: dict = {}
         self.root: dict | None = None
         self.slots: list[companions.Slot] = []
         self.eggs: list[companions.Egg] = []
@@ -126,10 +130,11 @@ class CompanionsPage(ttk.Frame):
         self.save_box = ttk.Combobox(top, state="readonly", width=48)
         self.save_box.pack(side="left", padx=(4, 12))
         self.save_box.bind("<<ComboboxSelected>>", lambda e: self._picked())
-        # its expedition when that is all the save has
+        # its expedition when that is all the save has; of a save with both, the one picked
         self.context = CONTEXT
         self.game_note = ttk.Label(top, text=edits.GAME_WORDS[CONTEXT], style="Muted.TLabel")
         self.game_note.pack(side="left")
+        self.games = GameChoice(top, self.game_note, self._game_picked)
         self.filter = savelist.SaveFilter(self.app, "companions", self._refill_saves)
         self.filter.bar(self).pack(fill="x", pady=(0, 4))
         bottom = ttk.Frame(self, padding=(0, 6, 0, 0))
@@ -207,8 +212,8 @@ class CompanionsPage(ttk.Frame):
 
     def _state(self) -> tuple:
         held = getattr(self.app, "held", None)
-        return (self.chosen(), id(self.snap), tuple(id(c) for c in getattr(held, "changes", ())
-                                                    or ()),
+        changes = tuple(id(c) for c in getattr(held, "changes", ()) or ())
+        return (self.chosen(), self._games.get(self.chosen()), id(self.snap), changes,
                 bool(getattr(self.app, "read_only", False)))
 
     def on_show(self) -> None:
@@ -223,14 +228,27 @@ class CompanionsPage(ttk.Frame):
         self.app.pick_save(self.chosen())
         self.read()
 
+    def _game_picked(self) -> None:
+        """The main game or the expedition of the save shown: a step Back returns from."""
+        place, game = self.shown, self.games.picked()
+        if place is None or game is None or game == self.context:
+            return
+        self.app.step()
+        self._games[place] = game
+        self.chosen_tile = None
+        self.read()
+
     def view(self) -> tuple:
-        return (self.shown, self.chosen_tile)
+        return (self.shown, self.chosen_tile, self.context)
 
     def restore(self, view: tuple) -> None:
-        place, tile = view
+        """Back, and Go there: the save, its game (when given) and the tile chosen."""
+        place, tile, *game = view
         at = next((i for i, s in enumerate(self.saves) if s.place == place), None)
         if at is None:
             return
+        if game and game[0]:
+            self._games[place] = game[0]
         self.save_box.current(at)
         self.app.pick_save(place)
         self.read()
@@ -258,13 +276,15 @@ class CompanionsPage(ttk.Frame):
         self.shown = place
         if place is None:
             self._clear()
+            self.games.show(self.context, False)
             self.fill("No save is here.")
             return
         store = self.app.held                   # read here, never on the work's thread
         try:
             root = actions.busy(self.app, "Reading the save...",
                                 lambda: writer.root_seen(store, place))
-            context = edits.game_of(root)
+            context = game_for(self._games, place, root)
+            both = both_games(root)
             edits.psd_path(root, context)
             slots = companions.slots_of(root, context)
             eggs = companions.eggs_of(root, context)
@@ -279,11 +299,15 @@ class CompanionsPage(ttk.Frame):
         except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
             log.warning("companions: the save could not be read: %s", type(exc).__name__)
             self._clear()
+            self.games.show(self.context, False)
             self.fill(f"That save cannot be read now: {actions.why(exc)}")
             return
+        if context != self.context:     # the other game: its tiles are others
+            self.chosen_tile = None
         self.root, self.slots, self.eggs, self.issues = root, slots, eggs, found
         self.context = context
-        self.game_note.configure(text=edits.GAME_WORDS[context])
+        self.game_note.configure(text=note_words(context, both, edits.GAME_WORDS["base"]))
+        self.games.show(context, both)
         self.pets = {a.index: a for a in assets if a.kind == "companion" and a.index is not None}
         self.egg_assets = {a.index: a for a in assets if a.kind == "egg" and a.index is not None}
         self._read_state = self._state()
@@ -614,7 +638,7 @@ class CompanionsPage(ttk.Frame):
         fixes = self._egg_fixes(copy) if kind == "egg" else []
         return itemactions.beside_export(
             [self._own(key)] + ([fixes] if fixes else []) + groups,
-            itemactions.import_here(self.app, self.chosen()))
+            itemactions.import_here(self.app, self.chosen(), game=self.context))
 
     def menu_entries(self, key: tuple) -> list[tuple[str, object, bool]]:
         read_only = bool(getattr(self.app, "read_only", False))

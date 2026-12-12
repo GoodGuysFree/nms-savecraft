@@ -21,7 +21,7 @@ from pathlib import Path
 
 from nms_save_vault.core import api
 
-from . import construction, exocraft
+from . import construction, exocraft, freighter
 from .travel import active_context
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,9 @@ log = logging.getLogger(__name__)
 #: file is also read again when the core's readers changed (``api.INDEX_VERSION``), never only
 #: because the core is of another release (the cache survives core updates; after core 0.6.8
 #: every vault version used to be read anew, 107 s).
-READER_VERSION = 4                      # 4: the cut Hovercraft left out
+#: 4: the cut Hovercraft left out; 5: a game's frigates and freighter inventories left out while
+#: it owns no freighter
+READER_VERSION = 5
 #: What the cached ``names`` hold; older ones are read again (a live save): 3 adds a
 #: companion's species (stored, or its seeds); 5 a companion's and an egg's time and a
 #: pilot's ship seed (their made-up names).
@@ -58,7 +60,7 @@ STATS_VERSION = 3                       # 2: a multi-tool's seeds too; 3: lines
 SYSTEMS_VERSION = 1
 #: Whether each context has room for one more of a kind (room_of) in the
 #: cache; another shape is read again.
-ROOM_VERSION = 1
+ROOM_VERSION = 2                        # 2: "freighter" and "frigate" too
 #: Each storage container's own name (chests_of; the names are shown
 #: everywhere) in the cache; another shape is read again.
 CHESTS_VERSION = 1
@@ -359,13 +361,17 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
     """What the decoded save ``root`` holds (a save with changes held in memory, too).
     ``inventories``: its inventories when they were found already."""
     inventories = api.inventories_of(root) if inventories is None else inventories
-    # the cut Hovercraft is never listed (exocraft.never_owned), nor what it holds
-    inventories = [i for i in inventories if not exocraft.never_owned(i.owner, i.index)]
+    # the cut Hovercraft is never listed (exocraft.never_owned), nor what it holds; nor, in a
+    # game that owns no freighter, the freighter's starting inventories and the starter frigate
+    none = freighter.without(root)
+    inventories = [i for i in inventories if not exocraft.never_owned(i.owner, i.index)
+                   and not freighter.hides_inventory(i, none)]
     stacks = tuple((inv.context, inv.owner, inv.index, inv.field, s.number, s.item, s.kind,
                     s.amount, s.max_amount, s.x, s.y)
                    for inv in inventories for s in inv.slots)
     assets = tuple((a, api.state_of(root, a)) for a in api.assets_of(root)
-                   if not exocraft.never_owned(a.kind, a.index))
+                   if not exocraft.never_owned(a.kind, a.index)
+                   and not freighter.hides_asset(a, none))
     _save, contexts = api.contexts_of(root)
     galaxy = {}
     for name, ctx in contexts.items():
@@ -653,7 +659,9 @@ ROOM_KINDS = ("multitool", "ship", "pilot", "companion")
 def room_of(root: dict) -> dict:
     """{context: {kind: whether a copy of one more fits}} for :data:`ROOM_KINDS`, as Copy to
     another save finds a slot (copies.slot_for: an empty one, or one it may unlock first); a
-    kind it cannot tell is left out (a copy goes only into a save with room)."""
+    kind it cannot tell is left out (a copy goes only into a save with room). Also
+    "freighter": whether the game owns one, and "frigate": whether one more joins its fleet
+    (copies.place_frigate: a freighter and fewer than its most frigates)."""
     from . import copies
     from .edits import EditError, psd_path
     out = {}
@@ -671,6 +679,11 @@ def room_of(root: dict) -> dict:
                 room[kind] = False
             except (KeyError, TypeError, ValueError, IndexError):
                 continue
+        psd = copies._node(root, psd_path(root, context))
+        room["freighter"] = freighter.owns(psd)
+        fleet = api.get(psd, "FleetFrigates")
+        room["frigate"] = room["freighter"] and isinstance(fleet, list) \
+            and len(fleet) < copies.FLEET_LIMIT
         out[context] = room
     return out
 

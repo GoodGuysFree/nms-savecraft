@@ -18,8 +18,8 @@ from nms_save_vault.core import api
 from .. import config, knowledge, present, rewards, titles, travel, writer
 from . import actions, dots, savelist
 from .waiting import wait_cursor, waits
-from .widgets import (bind_context, follow_save, follows_sorting, make_sortable, popup, px, scrolled_tree,
-                      with_command, wrap_to)
+from .widgets import (bind_context, follow_save, follows_sorting, make_sortable, popup, px,
+                      scrolled_tree, bind_letters, wrap_to)
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,30 @@ GROUP = "group/"
 ACCOUNT_WORDS = "Unlocked for the account, for all its saves."
 SAVE_WORDS = "Learned in this save only, in the part of it the game plays."
 BOTH_WORDS = "Rewards are unlocked for the account; the rest is learned in this save only."
+#: The Status choice: which rows are listed, by what the save and the account hold.
+STATUS_ALL = "All"
+#: The save does not hold it, whatever the account: a reward not claimed (or owned) in it, an
+#: unlock it does not know.
+NOT_IN_SAVE = "Not in this save"
+FREE = "Free to claim"
+#: A reward the account never unlocked, whatever the save holds.
+NOT_UNLOCKED = "Not unlocked for the account"
+STATUS_CHOICES = (STATUS_ALL, NOT_IN_SAVE, FREE, NOT_UNLOCKED)
+#: The row menu's entry for each choice.
+STATUS_MENU = {NOT_IN_SAVE: "Show only what is not in this save",
+               FREE: "Show only what I can claim",
+               NOT_UNLOCKED: "Show only what is not unlocked for the account"}
+
+
+def status_shows(r, choice: str) -> bool:
+    """Whether the Status choice ``choice`` lists the reward or unlock ``r``."""
+    if choice == NOT_IN_SAVE:
+        return not r.unlocked if rewards.in_save(r.kind) else r.claimed is False
+    if choice == FREE:
+        return r.claimable
+    if choice == NOT_UNLOCKED:
+        return not rewards.in_save(r.kind) and not r.unlocked
+    return True
 #: The list's rows: high enough for each unlock's icon ("The mini icons next to
 #: the glyphs are too small. I accept that we should use taller lines"; theme.UNLOCK_ROW).
 UNLOCK_STYLE = "Unlock.Treeview"
@@ -92,15 +116,14 @@ class RewardsPage(ttk.Frame):
         self.search_box.pack(side="left", padx=(4, 0))
         self.search_text.trace_add("write", lambda *_a: self._refilter())
         self.top = top
-        self.only = tk.BooleanVar(value=False)
-        ttk.Checkbutton(top, text="Only what I can claim", variable=self.only,
-                        command=lambda: self._only_claim(self.only.get())
-                        ).pack(side="left", padx=(12, 0))
-        # "only locked", one of the two at a time
-        self.locked = tk.BooleanVar(value=False)
-        ttk.Checkbutton(top, text="Only locked", variable=self.locked,
-                        command=lambda: self._only_locked(self.locked.get())
-                        ).pack(side="left", padx=(12, 0))
+        # one Status choice (it was two tick boxes, one of the two at a time)
+        ttk.Label(top, text="Status:").pack(side="left", padx=(12, 0))
+        self.status = tk.StringVar(value=STATUS_ALL)
+        self.status_box = ttk.Combobox(top, state="readonly", textvariable=self.status,
+                                       values=STATUS_CHOICES,
+                                       width=max(len(c) for c in STATUS_CHOICES))
+        self.status_box.pack(side="left", padx=(4, 0))
+        self.status_box.bind("<<ComboboxSelected>>", lambda e: self._refilter())
         # held, written by Apply All Changes: no question; a reward for the
         # account, an in-play unlock in the save
         # every one of the kind picked the save does not know;
@@ -164,9 +187,9 @@ class RewardsPage(ttk.Frame):
         bind_context(self.tree, self._on_right)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._buttons(), add="+")
         # every row listed (After selecting an item on the right-side, CTRL-A
-        # should select all)
-        for key in with_command(self, "<Control-a>", "<Control-A>"):
-            self.tree.bind(key, self._select_all)
+        # should select all), whatever the keyboard layout
+        bind_letters(self.tree, self.tree.bind, {"<Control-a>": lambda e: self._select_all(),
+                                                 "<Control-A>": lambda e: self._select_all()})
         self._buttons()
         self.count = ttk.Label(self, style="Muted.TLabel", justify="left")
         self.count.pack(anchor="w", pady=(4, 0))
@@ -279,15 +302,14 @@ class RewardsPage(ttk.Frame):
 
     def show_reward(self, kind: str, rid: str) -> None:
         """The reward or unlock ``kind``/``rid`` listed, chosen and in view, its kind picked,
-        no search and no Only box ticked (opened from Find items: in
+        no search and every status listed (opened from Find items: in
         its kind)."""
         self._quiet = True                  # one fill, once all is set
         try:
             self.search_text.set("")
         finally:
             self._quiet = False
-        self.only.set(False)
-        self.locked.set(False)
+        self.status.set(STATUS_ALL)
         self.kind = kind
         if not self.found:
             self.read()
@@ -375,8 +397,7 @@ class RewardsPage(ttk.Frame):
         shown = [r for r in self.found
                  if (kinds is None or r.kind in kinds)
                  and (not wanted or wanted in r.name.casefold())
-                 and (r.claimable or not self.only.get())
-                 and (not r.unlocked or not self.locked.get())]
+                 and status_shows(r, self.status.get())]
         self.shown = shown
         self.where.configure(text=self._where_words(shown, kinds))
         pending, learning = self._pending(), self._learning()
@@ -416,7 +437,7 @@ class RewardsPage(ttk.Frame):
 
     def _where_words(self, shown: list, kinds: set[str] | None) -> str:
         """Where the rows ``shown`` are written; with none shown, those of ``kinds`` (None:
-        every kind) (the ticks left only rewards, the words said both)."""
+        every kind) (a Status choice left only rewards, the words said both)."""
         listed = {r.kind for r in shown} or {r.kind for r in self.found
                                              if kinds is None or r.kind in kinds}
         account = any(not rewards.in_save(k) for k in listed)
@@ -516,8 +537,9 @@ class RewardsPage(ttk.Frame):
         kind = self.kind
         if kind == EVERY or kind.startswith(GROUP) or not rewards.in_save(kind):
             return []
-        if self.search_text.get().strip() or self.only.get():
-            return []                       # part of the kind listed
+        # part of the kind listed (Not in this save lists all it learns)
+        if self.search_text.get().strip() or self.status.get() not in (STATUS_ALL, NOT_IN_SAVE):
+            return []
         learning = self._learning()
         return [r for r in self.found
                 if r.kind == kind and not r.unlocked and r.id not in learning]
@@ -678,14 +700,11 @@ class RewardsPage(ttk.Frame):
         if self.kind != EVERY or searching:
             # was "Show every kind again"
             shows.append(("Clear Filter", self._clear_filter))   # as on Assets
-        # Only locked as Only what I can claim (it had no entry, nor a way back)
-        if self.only.get():
-            shows.append(("Show everything again", lambda: self._only_claim(False)))
-        elif self.locked.get():
-            shows.append(("Show everything again", lambda: self._only_locked(False)))
+        if self.status.get() != STATUS_ALL:
+            shows.append(("Show everything again", lambda: self._only_status(STATUS_ALL)))
         elif column == "status":
-            shows.append(("Show only what I can claim", lambda: self._only_claim(True)))
-            shows.append(("Show only locked", lambda: self._only_locked(True)))
+            shows += [(words, lambda c=choice: self._only_status(c))
+                      for choice, words in STATUS_MENU.items()]
         if shows and menu.index("end") is not None:
             menu.add_separator()
         for text, command in shows:
@@ -786,16 +805,9 @@ class RewardsPage(ttk.Frame):
             self._quiet = False
         self._only_kind(EVERY)
 
-    def _only_claim(self, on: bool) -> None:
-        self.only.set(on)
-        if on:
-            self.locked.set(False)              # one of the two at a time
-        self._refilter()
-
-    def _only_locked(self, on: bool) -> None:
-        self.locked.set(on)
-        if on:
-            self.only.set(False)
+    def _only_status(self, choice: str) -> None:
+        """List the rows of the Status choice ``choice``."""
+        self.status.set(choice)
         self._refilter()
 
     def _unlock(self):

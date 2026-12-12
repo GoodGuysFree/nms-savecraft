@@ -178,6 +178,7 @@ class App(tk.Tk):
         self.p = theme.apply(self, theme.resolve(self.settings.theme))
         self.f = theme.fonts(self)
         self._sizes = theme.sizes(self, self.f)      # every font at 100%: Ctrl and +/- scale them
+        widgets.text_boxes_any_layout(self)   # their Ctrl+C, Ctrl+V... with any layout
         selectable_labels(self)         # every label's words selected and copied (2026-12-07)
         self.zoom_percent = 100
         self.snapshot: loader.Snapshot | None = None
@@ -287,8 +288,9 @@ class App(tk.Tk):
         self.bind_all("<Alt-Left>", self.go_back)
         self.bind_all("<Alt-Right>", self.go_forward)
         # the change just made taken back
-        for seq in widgets.with_command(self, "<Control-z>", "<Control-Z>"):   # Z: Caps Lock
-            self.bind_all(seq, self.undo_key)
+        widgets.bind_letters(self, self.bind_all, {"<Control-z>": self.undo_key,
+                                                   "<Control-Z>": self.undo_key},  # Caps Lock
+                             add=None)
         if widgets.windowing_system(self) == "win32":   # Tk 8.6 names them 4 and 5 there
             self.bind_all("<Button-4>", self.go_back)
             self.bind_all("<Button-5>", self.go_forward)

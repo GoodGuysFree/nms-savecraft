@@ -212,6 +212,14 @@ def test_gaps_in_the_archive_are_problems_in_the_rack_warnings():
     assert not archive.warning and "Starship Archive" in archive.words
     assert archive.where == ("shipslots", None, None)
     assert rack.warning and "rack storage" in rack.words and rack.where == ("multitools",)
+    # the same in the expedition: Go there opens that game's Ship slots
+    root["ExpeditionContext"] = json.loads(json.dumps(root["BaseContext"]))
+    root["BaseContext"]["PlayerStateData"].update(ArchivedShipOwnership=[],
+                                                  ArchivedMultitools=[])
+    root["ActiveContext"] = "Season"
+    (archive,) = [p for p in problems.storage_gaps(look(testing.obfuscated(root)))
+                  if "Starship Archive" in p.words]
+    assert (archive.context, archive.where) == ("expedition", ("shipslots", None, None))
 
 
 def test_items_the_game_data_does_not_know_are_a_warning(tmp_path):

@@ -367,3 +367,49 @@ def test_a_ship_whose_seed_is_marked_not_valid_has_no_mark_and_a_greyed_entry(un
     entry = next(a for g in assets.actions_of(gilded) for a in g
                  if a.text == itemactions.RESTORE_AUTH)
     assert entry.why == authentication.NO_SEED
+
+
+# --- a ship of the expedition --------------------------------------------------------------
+
+def _away():
+    """A save on an expedition: a healthy main game; the expedition holds the fleet."""
+    from .test_expedition_corvettes import _healthy_plain, on_expedition
+    return on_expedition(_healthy_plain(), fleet(named=True))
+
+
+def test_a_ship_of_the_expedition_has_go_there_as_one_of_the_main_game_does():
+    found = problems.lost_authentication(problems.Look(testing.obfuscated(_away())))
+    assert [(p.context, p.where, p.args) for p in found] == [
+        ("expedition", ("shipslots", 1, None), ("expedition", 1)),
+        ("expedition", ("shipslots", 3, None), ("expedition", 3)),
+        ("expedition", ("shipslots", 7, None), ("expedition", 7))]
+    # the main game's, while the player is on the expedition: Go there too
+    root = _away()
+    root["BaseContext"], root["ExpeditionContext"] = (root["ExpeditionContext"],
+                                                       root["BaseContext"])
+    found = problems.lost_authentication(problems.Look(testing.obfuscated(root)))
+    assert [(p.context, p.where) for p in found] == [
+        ("base", ("shipslots", 1, None)), ("base", ("shipslots", 3, None)),
+        ("base", ("shipslots", 7, None))]
+
+
+@pytest.fixture
+def away_window(tmp_path):
+    yield from _window(tmp_path, _away())
+
+
+def test_go_there_shows_the_expedition_s_ship(away_window):
+    window = away_window
+    page = window.show("problems")
+    page.check_now()
+    rows = [(pl, p) for pl, p in page.listed_problems() if p.kind == "auth"]
+    assert rows and all(p.context == "expedition" and p.where for _pl, p in rows)
+    place, p = rows[0]
+    ships = window.page("shipslots")
+    ships._games[place] = "base"                    # the main game shown before
+    page.go_there(place, p)
+    window.update()
+    assert window.current == "shipslots"
+    assert ships.context == "expedition" and ships.selected == p.where[1] == 1
+    window.go_back()
+    assert window.current == "problems"

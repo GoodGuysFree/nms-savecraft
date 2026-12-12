@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from nms_save_vault.core import api
 
-from . import copies
+from . import copies, shipslots
 from .edits import Edit, EditError, psd_path
 from .shipslots import ABOARD, CORVETTE_MODEL
 
@@ -55,7 +55,9 @@ EMPTY_RECORD = {
 _KEPT_EMPTY = ("Location", "Position", "Direction", "VehicleCargo")
 #: The inventories archiving empties; the third, the technology, stays whole.
 _EMPTIED = ("Inventory", "Inventory_Cargo")
-_ALL_INVENTORIES = ("Inventory", "Inventory_Cargo", "Inventory_TechOnly")
+#: Why a ship is not archived when no other ship of the save is one the game loads.
+ONLY_FLYABLE = ("This is the only ship in that save the game can fly: the game keeps at least "
+                "one ship out of the archive.")
 
 
 @dataclass(frozen=True)
@@ -197,9 +199,9 @@ def archive(root: dict, slot: int, context: str = "base", *, shown_name: str = "
     game's ARCHIVE SHIP does: a copy of the ship with its inventory
     and cargo emptied (its technology kept), its look and colour flag, and the three fields
     the archive shows, at the end of the archive; the slot left empty as the game leaves one;
-    the ship flown moved to the first other ship when it was this one. ``shown_name``: the
-    name the game gives the ship (the archive shows it); ``class_of(model)``: its class
-    (Fighter, Royal...), None when not known."""
+    the ship flown moved to the first other ship the game can fly when it was this one.
+    ``shown_name``: the name the game gives the ship (the archive shows it);
+    ``class_of(model)``: its class (Fighter, Royal...), None when not known."""
     at, psd, records, a = _usable(root, context)
     entries = api.items(psd, "ShipOwnership")
     if not (isinstance(slot, int) and not isinstance(slot, bool) and 0 <= slot < len(entries)):
@@ -214,13 +216,12 @@ def archive(root: dict, slot: int, context: str = "base", *, shown_name: str = "
     # the game refuses by class: its corvette model, or any it classes so
     if model.upper() == CORVETTE_MODEL or cls == "Corvette":
         raise EditError("The game does not keep corvettes in the Starship Archive.")
-    others = [i for i, e in enumerate(entries) if i != slot and not copies.is_empty(e)]
-    if not others:
-        raise EditError("This is the only ship in that save: the game keeps at least one ship "
-                        "out of the archive.")
+    flying = shipslots.others_flying(root, slot, context)
+    if not flying:
+        raise EditError(ONLY_FLYABLE)
     if a.full:
         raise EditError(f"The Starship Archive of that save is full ({a.size} ships).")
-    if api.get(psd, "CorvetteEditAssociatedShipIndex") == slot:
+    if shipslots.draft_slot(psd) == slot:
         raise EditError("The corvette workshop holds a draft for this slot: finish or cancel it "
                         "in the game first.")
     spawn = copies._node(root, at[:-1] + ("SpawnStateData",))
@@ -257,17 +258,18 @@ def archive(root: dict, slot: int, context: str = "base", *, shown_name: str = "
     if isinstance(inv_class, dict):
         record[_k("ArchivedInventoryClass")] = _copy.deepcopy(inv_class)
     # the slot left as the game keeps an empty one: the save's own empty entry where it has
-    # one (as Delete ship... does), else this one cleared in place
+    # one, else the game's empty entry in this one's shape
     spare = next((e for i, e in enumerate(entries) if i != slot and copies.is_empty(e)), None)
     changes = [api.Replace(at + (LIST, n), api.dumps(record)),
                api.Replace(at + ("ShipOwnership", slot),
-                           api.dumps(spare if isinstance(spare, dict) else _cleared(entry)))]
+                           api.dumps(spare if isinstance(spare, dict)
+                                     else shipslots.empty_entry(entry)))]
     if slot < len(flags) and flags[slot] is not False:
         changes.append(api.Replace(at + ("ShipUsesLegacyColours", slot), api.dumps(False)))
     changes += copies._look_change(at, psd, slot, None)
     if primary == slot:
-        ships = [i for i in others if not _corvette(entries[i], class_of)]
-        changes.append(api.Replace(at + ("PrimaryShip",), api.dumps((ships or others)[0])))
+        ships = [i for i in flying if not _corvette(entries[i], class_of)]
+        changes.append(api.Replace(at + ("PrimaryShip",), api.dumps((ships or flying)[0])))
     used = _items_in(entry)
     # what is lost, never a count of items: one slot may hold a stack of thousands
     ask = (f"Archiving empties its inventory and cargo, as the game does: everything in them "
@@ -289,23 +291,6 @@ def _look(psd: object, slot: int) -> dict | None:
     return looks[place] if place < len(looks) and isinstance(looks[place], dict) else None
 
 
-def _cleared(entry: dict) -> dict:
-    """``entry`` as the game leaves a ship slot it empties: no model, no seed, no name and
-    nothing in its three inventories (the grids may stay)."""
-    out = _copy.deepcopy(entry)
-    res = out.get(_k("Resource"))
-    if isinstance(res, dict):
-        res[_k("Filename")] = ""
-        res[_k("Seed")] = [False, "0x0"]
-    if _k("Name") in out:
-        out[_k("Name")] = ""
-    for inv in _ALL_INVENTORIES:
-        node = out.get(_k(inv))
-        if isinstance(node, dict) and _k("Slots") in node:
-            node[_k("Slots")] = []
-    return out
-
-
 def restore(root: dict, j: int, context: str = "base", *, slot: int | None = None) -> Edit:
     """The edit that takes the ship of archive record ``j`` (its place) out of the archive
     into a ship slot, as the game's RESTORE SHIP does: ``slot`` when
@@ -323,7 +308,7 @@ def restore(root: dict, j: int, context: str = "base", *, slot: int | None = Non
     if copies.seedless(api.get(record, "Ownership")):    # it would come back empty
         raise EditError(copies.SEEDLESS)
     entries = api.items(psd, "ShipOwnership")
-    workshop = api.get(psd, "CorvetteEditAssociatedShipIndex")
+    workshop = shipslots.draft_slot(psd)
     if slot is not None:
         if not (isinstance(slot, int) and not isinstance(slot, bool)
                 and 0 <= slot < len(entries)):

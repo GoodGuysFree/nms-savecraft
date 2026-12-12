@@ -327,6 +327,26 @@ class GameData:
                     bool(record.get("retired")), charges, cls)
 
 
+def leftovers(data) -> frozenset[str]:
+    """The developer leftovers of ``data``: the corvette parts (base parts with a
+    CorvettePartCategory) whose name the game has no text for, so they show a raw text id
+    (BLD_BIG_STR_AA_COR_NAME_L); the game's build menu leaves them out even when known.
+    Savecraft never offers or lists one from the game data; one a save already holds stays in
+    the save as it is, and is shown as it is. Empty without the game's text."""
+    texts = data.table(f"text.{getattr(data, 'language', LANGUAGE)}")
+    if not texts:
+        return frozenset()
+    out = set()
+    for part_id, record in data.table("items.basepart").items():
+        game = record.get("game") if isinstance(record, dict) else None
+        if not isinstance(game, dict) or str(game.get("CorvettePartCategory") or "None") == "None":
+            continue
+        name = game.get("NameLower") or game.get("Name")
+        if isinstance(name, str) and name not in texts:
+            out.add(part_id)
+    return frozenset(out)
+
+
 def _level_of(data: "GameData", table: str, game: dict) -> int:
     """The level the game draws a slot's class badge from (from the game data, confirmed): a fixed
     technology's first stat Level when it is an upgrade; an upgrade module's Quality + 1 (none

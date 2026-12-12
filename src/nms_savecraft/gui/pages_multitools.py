@@ -1,7 +1,8 @@
 """The Multi-tools page (for the official release: "Multitools page, including
 multitool cold-storage (which a player can access from a multitool-rack they build on any
-base)"). A save's main game: the multi-tools it carries (its six slots) and the ones stored in
-its racks (one list of 18 every rack shares), each drawn as the game draws it.
+base)"). One game of a save (a save holding a main game and an expedition: the one the Game
+choice shows): the multi-tools it carries (its six slots) and the ones stored in its racks (one
+list of 18 every rack shares), each drawn as the game draws it.
 Store in the rack, Take out and Delete... act on the rack; a carried tool's menu and the bar
 below hold everything the Assets page offers for a multi-tool. Pictures are drawn one at a
 time, so the window answers while they come."""
@@ -17,6 +18,7 @@ from nms_save_vault.core import api
 
 from .. import edits, multitools, pictures, present, saveindex, toolrack, upgrades, writer
 from . import actions, dots, itemactions, savelist
+from .gamechoice import GameChoice, both_games, game_for, note_words
 from .scrolling import Scrolled
 from .widgets import bind_context, FlowBar, card_keys, follow_save, popup, px, wrap_to
 
@@ -35,6 +37,13 @@ NO_RACK = ("No multi-tool rack built in this save: build one at a base, on the f
 STORE = "Store in the rack"
 TAKE_OUT = "Take out"
 DELETE = "Delete..."
+#: What the rack's heading says of its store, by the game shown.
+RACK_NOTES = {game: (
+    f"One store, shared by every multi-tool rack of {words}: a rack built on any base, the "
+    f"freighter or a corvette reaches them all ({other} has its own). A stored multi-tool "
+    f"keeps everything.") for game, words, other in (
+        ("base", "the main game", "an expedition"),
+        ("expedition", "the expedition", "the main game"))}
 #: Why the rack's buttons are greyed with nothing chosen there.
 CHOOSE_STORED = "choose a stored multi-tool"
 CHOOSE_TOOL = "choose a multi-tool"
@@ -69,6 +78,8 @@ class MultitoolsPage(ttk.Frame):
         self.snap = None
         self.saves: list = []
         self.shown = None                       # the save the tiles show
+        # the game shown (self.context); of a save with both, the one picked for it, by place
+        self._games: dict = {}
         self.root: dict | None = None
         self.entries: list = []                 # Multitools, as the save holds them
         self.assets: dict[int, api.Asset] = {}  # the carried tools, by slot
@@ -115,10 +126,11 @@ class MultitoolsPage(ttk.Frame):
         self.save_box = ttk.Combobox(top, state="readonly", width=48)
         self.save_box.pack(side="left", padx=(4, 12))
         self.save_box.bind("<<ComboboxSelected>>", lambda e: self._picked())
-        # its expedition when that is all the save has
+        # its expedition when that is all the save has; of a save with both, the one picked
         self.context = CONTEXT
         self.game_note = ttk.Label(top, text=edits.GAME_WORDS[CONTEXT], style="Muted.TLabel")
         self.game_note.pack(side="left")
+        self.games = GameChoice(top, self.game_note, self._game_picked)
         # its save list's platforms and order, its own (each page its own state)
         self.filter = savelist.SaveFilter(self.app, "multitools", self._refill_saves)
         self.filter.bar(self).pack(fill="x", pady=(0, 4))
@@ -158,10 +170,8 @@ class MultitoolsPage(ttk.Frame):
             b = ttk.Button(line, text=text, command=command)
             b.pack(side="right", padx=(6, 0))
             self.rack_buttons[text] = b
-        self.rack_note = ttk.Label(self.rack_head, style="Muted.TLabel", justify="left", text=(
-            "One store, shared by every multi-tool rack of the main game: a rack built on any "
-            "base, the freighter or a corvette reaches them all (an expedition has its own). A "
-            "stored multi-tool keeps everything."))
+        self.rack_note = ttk.Label(self.rack_head, style="Muted.TLabel", justify="left",
+                                   text=RACK_NOTES[CONTEXT])
         self.rack_note.pack(anchor="w", fill="x")
         wrap_to(self.rack_note, g, pad=px(self, 30), floor=px(self, 200))
         # where the rack would be, when the save has none
@@ -194,8 +204,8 @@ class MultitoolsPage(ttk.Frame):
         """What the page shows depends on: the save, the saves read, the changes held and
         whether the game runs (as Ship slots: coming back draws nothing again)."""
         held = getattr(self.app, "held", None)
-        return (self.chosen(), id(self.snap), tuple(id(c) for c in getattr(held, "changes", ())
-                                                    or ()),
+        changes = tuple(id(c) for c in getattr(held, "changes", ()) or ())
+        return (self.chosen(), self._games.get(self.chosen()), id(self.snap), changes,
                 bool(getattr(self.app, "read_only", False)))
 
     def on_show(self) -> None:
@@ -210,14 +220,27 @@ class MultitoolsPage(ttk.Frame):
         self.app.pick_save(self.chosen())
         self.read()
 
+    def _game_picked(self) -> None:
+        """The main game or the expedition of the save shown: a step Back returns from."""
+        place, game = self.shown, self.games.picked()
+        if place is None or game is None or game == self.context:
+            return
+        self.app.step()
+        self._games[place] = game
+        self.selected, self.stored = None, None
+        self.read()
+
     def view(self) -> tuple:
-        return (self.shown, self.selected, self.stored)
+        return (self.shown, self.selected, self.stored, self.context)
 
     def restore(self, view: tuple) -> None:
-        place, selected, stored = view
+        """Back, and Go there: the save, its game (when given) and what was chosen."""
+        place, selected, stored, *game = view
         at = next((i for i, s in enumerate(self.saves) if s.place == place), None)
         if at is None:
             return
+        if game and game[0]:
+            self._games[place] = game[0]
         self.save_box.current(at)
         self.app.pick_save(place)
         self.read()
@@ -248,13 +271,15 @@ class MultitoolsPage(ttk.Frame):
         self.shown = place
         if place is None:
             self.root, self.entries, self.assets, self.rack = None, [], {}, None
+            self.games.show(self.context, False)
             self.fill("No save is here.")
             return
         store = self.app.held                   # read here, never on the work's thread
         try:
             root = actions.busy(self.app, "Reading the save...",
                                 lambda: writer.root_seen(store, place))
-            context = edits.game_of(root)
+            context = game_for(self._games, place, root)
+            both = both_games(root)
             psd = api.get(root, *edits.psd_path(root, context))
             entries = list(api.items(psd, multitools.LIST))
             assets = {a.index: a for a in api.assets_of(root)
@@ -263,16 +288,19 @@ class MultitoolsPage(ttk.Frame):
         except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
             log.warning("multi-tools: the save could not be read: %s", type(exc).__name__)
             self.root, self.entries, self.assets, self.rack = None, [], {}, None
+            self.games.show(self.context, False)
             self.fill(f"That save cannot be read now: {actions.why(exc)}")
             return
-        lists = (tuple(multitools._key(e) for e in entries),
+        lists = (context, tuple(multitools._key(e) for e in entries),
                  tuple((r.name, r.model, r.seed) for r in rack.records))
         if lists != self._lists:        # the places shifted (a tool stored or taken out)
             self.selected, self.stored = None, None
         self._lists = lists
         self.root, self.entries, self.assets, self.rack = root, entries, assets, rack
         self.context = context
-        self.game_note.configure(text=edits.GAME_WORDS[context])
+        self.game_note.configure(text=note_words(context, both, edits.GAME_WORDS["base"]))
+        self.games.show(context, both)
+        self.rack_note.configure(text=RACK_NOTES[context])
         self._read_state = self._state()
         self.fill()
 
@@ -631,8 +659,8 @@ class MultitoolsPage(ttk.Frame):
             groups = [[dataclasses.replace(a, why=itemactions.TRANSLUCENT_ALREADY)
                        if a.text == itemactions.TRANSLUCENT and not a.why else a for a in group]
                       for group in groups]
-        return itemactions.beside_export(
-            [[self._store_action(slot)]] + groups, itemactions.import_here(self.app, self.chosen()))
+        here = itemactions.import_here(self.app, self.chosen(), game=self.context)
+        return itemactions.beside_export([[self._store_action(slot)]] + groups, here)
 
     def menu_entries(self, slot: int) -> list[tuple[str, object, bool]]:
         """The right-click menu of carried tool ``slot``: (label, command, enabled)."""

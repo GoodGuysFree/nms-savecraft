@@ -39,11 +39,22 @@ def _keeper():
     return root
 
 
+def _lone():
+    """Dart, and no other ship the game can fly: Hall without its design, Spare's seed marked
+    not valid."""
+    root = _keeper()
+    psd = root["BaseContext"]["PlayerStateData"]
+    psd["PersistentPlayerBases"] = psd["PersistentPlayerBases"][:1]
+    psd["ShipOwnership"][2]["Resource"]["Seed"] = [False, "0x0"]
+    return root
+
+
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
     from nms_savecraft import config
     live = tmp_path / "st_76561198000000001"
-    testing.write_steam_save(live, 1, _keeper(), name="Keeper", saved_at=1_790_000_000)
+    made = _lone() if getattr(request, "param", None) == "lone" else _keeper()
+    testing.write_steam_save(live, 1, made, name="Keeper", saved_at=1_790_000_000)
     api.create_vault(tmp_path / "vault")
     with testing.game_closed():
         win = open_app(settings=config.Settings(game_data=str(data_root(tmp_path / "nmsdata"))),
@@ -98,6 +109,14 @@ def test_archive_ship_is_on_a_ship_s_card_and_holds_the_change(window):
         entries["Archive ship"]()
     assert len(window.held) == 1
     assert window.held.changes[0].what == "archive the ship 'Spare'"
+
+
+@pytest.mark.parametrize("window", ["lone"], indirect=True)
+def test_archive_ship_is_greyed_on_the_last_ship_the_game_can_fly(window):
+    page = _page(window)
+    found = [(label, on) for label, _cmd, on in page.menu_entries(0)
+             if label.startswith("Archive ship")]
+    assert found and not found[0][1] and itemactions.ONLY_FLYABLE in found[0][0]
 
 
 def test_restore_and_delete_need_an_archived_ship_chosen(window):

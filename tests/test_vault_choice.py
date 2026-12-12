@@ -411,7 +411,7 @@ def test_nms_save_vault_not_told_of_the_move_is_said(app, reads, said, monkeypat
     assert actions.choose_vault(app) == folder
     assert said == [actions.VAULT_APP_NOT_TOLD.format(old=current, where=folder)]
     assert app.settings.vault == str(folder)
-    assert settings.read_text(encoding="utf-8") == "{}"        # only read
+    assert settings.read_text(encoding="utf-8") == '{"sources": []}'   # only read
 
 
 def test_without_nms_save_vault_installed_no_app_is_told_of(app, reads, said, monkeypatch,
@@ -432,7 +432,7 @@ def _vault_app_installed() -> Path:
     folders)."""
     settings = api.state.state_candidates()[-1]
     settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text("{}", encoding="utf-8")
+    settings.write_text('{"sources": []}', encoding="utf-8")   # a state.json of the app's own
     return settings
 
 

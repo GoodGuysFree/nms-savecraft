@@ -5,6 +5,7 @@ from __future__ import annotations
 from nms_save_vault.core import testing
 
 from nms_savecraft import rewards
+from nms_savecraft.gui.pages_rewards import FREE, NOT_IN_SAVE, NOT_UNLOCKED, STATUS_ALL
 from nms_savecraft.rewards import GLYPHS              # the save's 16 portal glyphs, listed too
 
 from .test_gui import close
@@ -24,33 +25,37 @@ def _invoke(menu, label):
     menu.invoke(i)
 
 
-def _tick(page, text):
-    from tkinter import ttk
-    box = next(w for w in page.top.winfo_children()
-               if isinstance(w, ttk.Checkbutton) and w.cget("text") == text)
-    box.invoke()
+def _choose(page, choice):
+    """Pick ``choice`` in the Status box, as the user does."""
+    assert choice in page.status_box.cget("values")
+    page.status_box.set(choice)
+    page.status_box.event_generate("<<ComboboxSelected>>")
+    page.update()
 
 
-def test_only_locked_shows_what_is_not_unlocked_and_only_one_of_the_two_is_ticked(world,
-                                                                                tmp_path):
-    """Only locked and Only what I can claim exclude each other."""
+def test_the_status_choice_lists_one_status_at_a_time(world, tmp_path):
+    """One Status choice (it was two tick boxes): not in this save, free to claim, not
+    unlocked for the account, or all."""
     live, data, vault = world
     with testing.game_closed():
         window = _window(live, data, vault, tmp_path)
         try:
             page = window.show("rewards")
-            _tick(page, "Only locked")
-            assert page.locked.get() and not page.only.get()
+            assert page.status.get() == STATUS_ALL
+            _choose(page, NOT_UNLOCKED)
             names = {page.tree.set(i, "name") for i in page.tree.get_children()}
-            assert names == {r.name for r in page.found if not r.unlocked}
+            assert names == {r.name for r in page.found
+                             if not rewards.in_save(r.kind) and not r.unlocked}
             assert "Metal Plating" in names and "the First" not in names
-            _tick(page, "Only what I can claim")
-            assert page.only.get() and not page.locked.get()
+            _choose(page, FREE)
             assert len(page.tree.get_children()) == sum(1 for r in page.found if r.claimable)
-            _tick(page, "Only locked")
-            assert page.locked.get() and not page.only.get()
-            _tick(page, "Only locked")                  # unticked: everything again
-            assert not page.locked.get() and len(page.tree.get_children()) == 2 + GLYPHS
+            _choose(page, NOT_IN_SAVE)
+            names = {page.tree.set(i, "name") for i in page.tree.get_children()}
+            assert names == {r.name for r in page.found
+                             if (not r.unlocked if rewards.in_save(r.kind)
+                                 else r.claimed is False)}
+            _choose(page, STATUS_ALL)
+            assert len(page.tree.get_children()) == 2 + GLYPHS
         finally:
             close(window)
 
@@ -142,11 +147,12 @@ def test_the_menu_shows_only_rows_like_the_cell_and_sorts_by_its_column(world, t
             assert len(page.tree.get_children()) == 2 + GLYPHS
             menu = page.row_menu(_row(page, "Metal Plating"), "status")
             _invoke(menu, "Show only what I can claim")
-            assert page.only.get()
+            assert page.status.get() == FREE
             assert len(page.tree.get_children()) == sum(1 for r in page.found if r.claimable)
             menu = page.row_menu("", "")
             _invoke(menu, "Show everything again")
-            assert not page.only.get() and len(page.tree.get_children()) == 2 + GLYPHS
+            assert page.status.get() == STATUS_ALL
+            assert len(page.tree.get_children()) == 2 + GLYPHS
         finally:
             close(window)
 
@@ -164,9 +170,9 @@ def test_nothing_is_offered_to_unlock_while_the_game_runs(world, tmp_path):
         close(window)
 
 
-def test_only_locked_has_its_menu_entries_as_only_what_i_can_claim_has(world, tmp_path):
-    """The menu used to offer "Show only what I can claim" and a way back, but nothing for
-    Only locked: ticked, the menu had no way to show everything again."""
+def test_every_status_choice_has_its_menu_entry_and_a_way_back(world, tmp_path):
+    """The menu once offered "Show only what I can claim" and a way back, but nothing for
+    the other filter: every Status choice has its entry, and the way back."""
     live, data, vault = world
     with testing.game_closed():
         window = _window(live, data, vault, tmp_path)
@@ -174,10 +180,13 @@ def test_only_locked_has_its_menu_entries_as_only_what_i_can_claim_has(world, tm
             page = window.show("rewards")
             iid = _row(page, "Metal Plating")
             labels = [label for label, _state in _labels(page.row_menu(iid, "status"))]
-            assert "Show only what I can claim" in labels and "Show only locked" in labels
-            _invoke(page.row_menu(iid, "status"), "Show only locked")
-            assert page.locked.get() and not page.only.get()
+            assert {"Show only what is not in this save", "Show only what I can claim",
+                    "Show only what is not unlocked for the account"} <= set(labels)
+            _invoke(page.row_menu(iid, "status"),
+                    "Show only what is not unlocked for the account")
+            assert page.status.get() == NOT_UNLOCKED
             _invoke(page.row_menu(_row(page, "Metal Plating"), "name"), "Show everything again")
-            assert not page.locked.get() and len(page.tree.get_children()) == 2 + GLYPHS
+            assert page.status.get() == STATUS_ALL
+            assert len(page.tree.get_children()) == 2 + GLYPHS
         finally:
             close(window)

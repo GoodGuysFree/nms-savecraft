@@ -399,10 +399,13 @@ def _cover(label) -> tk.Text | None:
     bind_context(words, lambda e: _right_through(label, e), add="+")
     words.bind("<ButtonPress-1>", _cover_clicked, add="+")
     # its own keys: copy and select all; the page's for any other (Ctrl+V, Del on Ship slots)
-    for seq in with_command(words, "<Control-c>", "<Control-C>", "<Control-Insert>"):
+    for seq in with_command(words, "<Control-Insert>"):
         words.bind(seq, lambda e: _copy_cover(words), add="+")
-    for seq in with_command(words, "<Control-a>", "<Control-A>"):
-        words.bind(seq, lambda e: (words.tag_add("sel", "1.0", "end-1c"), "break")[1], add="+")
+    bind_letters(words, words.bind, {
+        "<Control-c>": lambda e: _copy_cover(words),
+        "<Control-C>": lambda e: _copy_cover(words),
+        "<Control-a>": lambda e: (words.tag_add("sel", "1.0", "end-1c"), "break")[1],
+        "<Control-A>": lambda e: (words.tag_add("sel", "1.0", "end-1c"), "break")[1]})
     try:                                # the keyboard goes back there when the words go
         held = words.focus_get()
     except (tk.TclError, KeyError):
@@ -701,10 +704,11 @@ def copies_rows(tree: ttk.Treeview, ctrl_c: bool = True) -> None:
         tree.bindtags(tuple(tags))
     if tree.bind_class(COPY_TAG, "<Control-Shift-C>"):
         return
-    for seq in with_command(tree, "<Control-Shift-C>", "<Control-Shift-c>"):
-        tree.bind_class(COPY_TAG, seq, lambda e: _copy_key(e.widget, True))
-    for seq in with_command(tree, "<Control-c>", "<Control-C>"):
-        tree.bind_class(COPY_TAG, seq, lambda e: _copy_key(e.widget, False))
+    bind_letters(tree, lambda seq, func, add: tree.bind_class(COPY_TAG, seq, func, add), {
+        "<Control-Shift-C>": lambda e: _copy_key(e.widget, True),
+        "<Control-Shift-c>": lambda e: _copy_key(e.widget, True),
+        "<Control-c>": lambda e: _copy_key(e.widget, False),
+        "<Control-C>": lambda e: _copy_key(e.widget, False)}, add=None)
     bind_context(tree, _right_pressed, tag=COPY_TAG)
     bind_context(tree, _right_unanswered, tag=COPY_MENU_TAG)
     # the keyboard's way to the menu and to the rows
@@ -740,6 +744,99 @@ def holds(widget: tk.Misc, event, key: str) -> bool:
     """Whether ``key`` ("ctrl" or "alt", :data:`MODIFIER_BITS`) was held for ``event``."""
     bits = MODIFIER_BITS.get(windowing_system(widget), MODIFIER_BITS["x11"])
     return bool(getattr(event, "state", 0) & bits[key])
+
+
+#: The state bits of a Windows key event: Shift, Control, Alt (AltGr is Control and Alt).
+_SHIFT, _CTRL, _ALT = 0x0001, 0x0004, 0x20000
+_LETTER_SEQUENCE = re.compile(r"<((?:Control-|Shift-)*)([A-Za-z])>")
+
+
+def key_code_letter(event) -> str | None:
+    """The letter ("c") of a Windows key event whose key Tk names by no Latin letter, found
+    by the key's virtual key code, the same in every layout; else None. Tk names a letter
+    key by the active layout's own character: with a non-Latin layout (Hebrew, Arabic,
+    Russian, Greek...) the C key is no "c", and a <Control-c> binding never fires. A Latin
+    letter's name is left to that binding, so a key never answers twice; AltGr (Control and
+    Alt) types a character (Polish ą is AltGr+A), no shortcut."""
+    keysym = str(getattr(event, "keysym", ""))
+    if len(keysym) == 1 and keysym.isascii() and keysym.isalpha():
+        return None
+    code = getattr(event, "keycode", None)
+    if not isinstance(code, int) or not ord("A") <= code <= ord("Z"):
+        return None
+    if int(getattr(event, "state", 0) or 0) & _ALT:
+        return None
+    return chr(code).lower()
+
+
+def _by_key_code(event, keys: list[tuple[frozenset[str], str, object]]):
+    """``keys``' handler for ``event``'s letter key, as Tk would pick it by the letter's
+    name: of the sequences whose modifiers are all held, the one with the most, the last
+    bound on a tie."""
+    letter = key_code_letter(event)
+    if letter is None:
+        return None
+    state = int(getattr(event, "state", 0) or 0)
+    held = {name for name, bit in (("Control", _CTRL), ("Shift", _SHIFT)) if state & bit}
+    best = None
+    for mods, key, handler in keys:
+        if key == letter and mods <= held and (best is None or len(mods) >= len(best[0])):
+            best = (mods, handler)
+    return None if best is None else best[1](event)
+
+
+def bind_letters(widget: tk.Misc, bind, keys: dict[str, object], add: str | None = "+") -> None:
+    """Each of ``keys`` ({"<Control-c>": handler}: a letter key, with Control and/or Shift)
+    bound with ``bind(sequence, handler, add)`` (a widget's bind, bind_all, a bind_class),
+    with Command too on a Mac (:func:`with_command`), and working whatever the keyboard
+    layout: on Windows one <Control-Key> (and <Shift-Key>) binding more answers a letter key
+    that Tk names by another layout's character (:func:`key_code_letter`). Elsewhere the key
+    codes are no letters: only the names."""
+    parsed = []
+    for seq, handler in keys.items():
+        for each in with_command(widget, seq):
+            bind(each, handler, add)
+        found = _LETTER_SEQUENCE.fullmatch(seq)
+        if found is None:
+            raise ValueError(f"not a letter key: {seq}")
+        mods = frozenset(m for m in found.group(1).split("-") if m)
+        parsed.append((mods, found.group(2).lower(), handler))
+    if windowing_system(widget) != "win32":
+        return
+    for generic, control in (("<Control-Key>", True), ("<Shift-Key>", False)):
+        mine = [p for p in parsed if ("Control" in p[0]) == control]
+        if mine:
+            bind(generic, lambda e, m=mine: _by_key_code(e, m), add)
+
+
+#: Tk's own keys of a box one types in, by their virtual events (copy, paste, select all...).
+_TEXT_BOX_EVENTS = ("<<Copy>>", "<<Paste>>", "<<Cut>>", "<<SelectAll>>", "<<Undo>>", "<<Redo>>")
+_TEXT_BOXES = ("Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox")
+
+
+def text_boxes_any_layout(root: tk.Misc) -> None:
+    """A box one types in keeps Tk's own Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z and Ctrl+Y
+    whatever the keyboard layout (:func:`key_code_letter`): on Windows the letter key Tk
+    names by another layout's character sends the same virtual event (<<Copy>>...)."""
+    if windowing_system(root) != "win32":
+        return
+    by_letter: dict[str, str] = {}
+    for virtual in _TEXT_BOX_EVENTS:
+        for seq in root.event_info(virtual):
+            found = re.fullmatch(r"<Control-Key-([a-z])>", seq)
+            if found:
+                by_letter[found.group(1)] = virtual
+
+    if not by_letter or "_any_layout_key" in root.bind_class(_TEXT_BOXES[0], "<Control-Key>"):
+        return                          # bound once a window
+
+    def _any_layout_key(e) -> None:
+        letter = key_code_letter(e)
+        if letter in by_letter and int(getattr(e, "state", 0) or 0) & _CTRL:
+            root.tk.call("event", "generate", str(e.widget), by_letter[letter])
+
+    for cls in _TEXT_BOXES:
+        root.bind_class(cls, "<Control-Key>", _any_layout_key, add="+")
 
 
 def with_command(widget: tk.Misc, *sequences: str) -> tuple[str, ...]:

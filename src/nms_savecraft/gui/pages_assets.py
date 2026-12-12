@@ -20,7 +20,7 @@ from .itemactions import INVENTORY_OWNERS  # noqa: F401 - kept here too, as it w
 from .scrolling import Scrolled
 from .widgets import (bind_context, unbind_context, popup, GALAXY_SORTS, MARK_OTHER, chip, MARK_RISK, MARK_WIDTH, OTHER_CONTEXT, Card, Selectable, cell_tips,
                       copies_rows, follows_sorting, make_sortable, px,
-                      scrolled_tree, types_in, with_command, wrap_to)
+                      scrolled_tree, types_in, bind_letters, wrap_to)
 
 log = logging.getLogger(__name__)
 
@@ -397,10 +397,9 @@ class AssetsPage(ttk.Frame):
         bind_context(self.tree, self._on_right)
         # Ctrl+C and Ctrl+V while this page shows ("Ctrl+C/V
         # of several assets"; a text box keeps its own)
-        for seq, handler in (("<Control-c>", self.key_copy), ("<Control-C>", self.key_copy),
-                             ("<Control-v>", self.key_paste), ("<Control-V>", self.key_paste)):
-            for key in with_command(self, seq):
-                self.app.bind_all(key, handler, add="+")
+        bind_letters(self, self.app.bind_all, {
+            "<Control-c>": self.key_copy, "<Control-C>": self.key_copy,
+            "<Control-v>": self.key_paste, "<Control-V>": self.key_paste})
         self.count = ttk.Label(mid, style="Muted.TLabel")
         self.count.pack(anchor="w", pady=(4, 0))
         self._show_detail(None)

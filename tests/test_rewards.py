@@ -86,3 +86,25 @@ def test_the_counts_say_what_a_save_can_claim():
              rewards.Reward("titles", "T", "T", unlocked=True, claimed=None),
              rewards.Reward("twitch", "W", "W", unlocked=False, claimed=False)]
     assert rewards.summary(found) == "1 reward to claim in the game, 3 unlocked for the account"
+
+
+def test_a_reward_the_save_lists_but_the_account_never_unlocked_says_not_unlocked(tmp_path):
+    """The game adds a Twitch drop's id to the save's RedeemedTwitchRewards itself when the
+    save owns the same item from elsewhere, though the account never unlocked the drop: such a
+    row read "Claimed in this save", as if unlocked. Expedition and platform rewards in the
+    save's list, and Quicksilver items it owns, without the account's unlock, too."""
+    data = data_root(tmp_path / "d")
+    found = by_id(rewards.rewards_of(
+        data, account(UnlockedSeasonRewards=["EXP_SHIP"]),
+        psd(RedeemedTwitchRewards=["TWITCH_001"], RedeemedSeasonRewards=["EXP_SHIP", "EXP_CAPE"],
+            KnownSpecials=["HELMET_X"])))
+    drop = found[("twitch", "TWITCH_001")]
+    assert drop.status == "Not unlocked; listed as claimed in this save" \
+        == rewards.CLAIMED_NOT_UNLOCKED
+    assert not drop.claimable
+    assert found[("season", "EXP_CAPE")].status == rewards.CLAIMED_NOT_UNLOCKED
+    assert found[("season", "EXP_SHIP")].status == rewards.CLAIMED       # unlocked: as before
+    assert found[("specials", "HELMET_X")].status == "Not unlocked; owned in this save" \
+        == rewards.OWNED_NOT_UNLOCKED
+    platform = rewards.Reward("platform", "P", "P", unlocked=False, claimed=True)
+    assert platform.status == rewards.CLAIMED_NOT_UNLOCKED

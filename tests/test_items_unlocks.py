@@ -109,4 +109,4 @@ def test_opening_an_unlock_shows_it_chosen_on_the_unlocks_page(window):
     (chosen,) = unlocks.tree.selection()
     assert unlocks.tree.set(chosen, "name") == "Casing of the Hunt"
     # in its kind, picked on the left
-    assert unlocks.kinds.selection() == ("autophage",) and not unlocks.only.get()
+    assert unlocks.kinds.selection() == ("autophage",) and unlocks.status.get() == "All"

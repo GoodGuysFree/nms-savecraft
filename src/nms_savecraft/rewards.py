@@ -21,7 +21,7 @@ from pathlib import Path
 from nms_save_vault.core import api
 
 from .edits import Edit, EditError
-from .gamedata import GameData, GameDataError
+from .gamedata import GameData, GameDataError, leftovers
 
 
 @dataclass(frozen=True)
@@ -181,6 +181,12 @@ CLAIMED = "Claimed in this save"
 OWNED = "Owned in this save"
 UNLOCKED = "Unlocked for the account"
 LOCKED = "Not unlocked"
+#: In the save's Redeemed* list, though the account never unlocked it: the game adds a Twitch
+#: drop's id there itself when the save owns the same item from elsewhere (a Quicksilver item,
+#: an expedition reward), and an expedition or platform reward can be listed so too.
+CLAIMED_NOT_UNLOCKED = "Not unlocked; listed as claimed in this save"
+#: A Quicksilver item in the save's KnownSpecials the account's UnlockedSpecials lacks.
+OWNED_NOT_UNLOCKED = "Not unlocked; owned in this save"
 #: Not unlocked, with an unlock held: written by Apply All Changes.
 PENDING = "Unlock pending"
 #: Known, with a Forget held: written by Apply All Changes.
@@ -229,7 +235,9 @@ class Reward:
         if in_save(self.kind):                  # every kind a save learns
             return KNOWN if self.unlocked else UNKNOWN
         if self.claimed:
-            return OWNED if self.kind == "specials" else CLAIMED
+            if self.kind == "specials":
+                return OWNED if self.unlocked else OWNED_NOT_UNLOCKED
+            return CLAIMED if self.unlocked else CLAIMED_NOT_UNLOCKED
         if not self.unlocked:
             return LOCKED
         return CLAIMABLE if self.claimed is False else UNLOCKED
@@ -391,6 +399,7 @@ def rewards_of(data: GameData, account: dict | None, psd: object | None, *,
     (knowledge.season_ids); and :data:`WORD_KINDS`)."""
     settings = api.get(account, "UserSettingsData") if account is not None else None
     out = []
+    dropped = leftovers(data)
     for kind, k in KINDS.items():
         try:
             records = data.table(k.table)
@@ -400,6 +409,8 @@ def rewards_of(data: GameData, account: dict | None, psd: object | None, *,
         claimed = _ids(psd, k.claimed) if (psd is not None and k.claimed) else None
         for rid, record in records.items():
             record = record if isinstance(record, dict) else {}
+            if kind != "titles" and str(record.get("item") or rid).lstrip("^") in dropped:
+                continue                    # a developer leftover: never listed
             name, icon = _named(data, kind, rid, record, player)
             plain = _named(data, kind, rid, record)[0] if player and kind == "titles" else ""
             # its expedition and its type, to sort by (the expedition they came from, and
@@ -545,9 +556,11 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
     :data:`RECIPE_KINDS`, each with whether ``psd`` knows it: technology and products
     by their names, a base part (of items.basepart, or a product of Type BuildingPart) apart, a
     recipe by what it makes. On an ``expedition`` none an expedition mission tests; none of
-    ``skip``. None with older game data."""
+    ``skip``, and never a developer leftover (:func:`gamedata.leftovers`), a rotation of a
+    listed part either. None with older game data."""
     from .knowledge import part_test
     part = part_test(data)
+    skip = set(skip) | leftovers(data)
     known: dict[str, set[str]] = {}
     out = []
     rotations: dict[str, list] = {}                     # a part's, by its head (or name)
@@ -595,16 +608,13 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
             known[name] = _ids(psd, name) if psd is not None else set()
         row = Reward(kind, rid, called, rid in known[name], None, list=name, source=source,
                      icon=found.icon if found is not None else None, group=group)
-        if kind in ("parts", "corvette") and "variant_of" in record:
-            # its rotations and flips: one row, by the game's own tie (the head
-            # and its variants; a GroupID alone ties nothing)
-            rotations.setdefault(record.get("variant_of") or rid, []).append(row)
-        elif kind == "corvette":                        # older game data: by name alone
-            rotations.setdefault(called, []).append(row)
+        if (kind == "parts" and "variant_of" in record) or kind == "corvette":
+            # its rotations and flips: one row
+            rotations.setdefault(_variant_key(rid, record, called), []).append(row)
         else:
             out.append(row)
     for key, rows in rotations.items():
-        rows.sort(key=lambda r: (r.id != key, r.id))    # the head first
+        rows.sort(key=lambda r: _head_first(key, r.id))
         first = rows[0]
         groups = list(dict.fromkeys(g.strip() for r in rows for g in r.group.split(",")
                                     if g.strip()))
@@ -612,6 +622,55 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
                            more=tuple(r.id for r in rows[1:]), group=", ".join(groups)))
     order = list(RECIPE_KINDS)
     return sorted(out, key=lambda r: (order.index(r.kind), r.name.casefold(), r.id))
+
+
+def _variant_key(rid: str, record: dict, name: str) -> str:
+    """What ties a base part's rotations and flips into one: the game's own tie (the head and
+    its variants; a GroupID alone ties nothing); with older game data, the name alone."""
+    if "variant_of" in record:
+        return record.get("variant_of") or rid
+    return name
+
+
+def _head_first(key: str, rid: str) -> tuple:
+    return rid != key, rid
+
+
+#: Ways the game places a corvette part without it being known: a rotation or flip of an
+#: obtainable head, and the mirror twin it places for the other side.
+_PLACED_BY_GAME = frozenset({"variant", "mirror"})
+
+
+def _obtainable(record: dict) -> bool:
+    """Whether a player can place a corvette part by a path of its own (the game data's
+    ``obtainable`` and ``obtain_via``; withdrawn and unreleased parts have none). Without
+    those fields (older game data): every part."""
+    if record.get("obtainable") is None:
+        return True
+    return record["obtainable"] is True and bool(set(record.get("obtain_via") or ())
+                                                 - _PLACED_BY_GAME)
+
+
+def one_per_part(data: GameData, ids) -> list[str]:
+    """Of corvette part ``ids``, the ones a player can obtain (:func:`_obtainable`), one per
+    part, the one the Unlocks page lists it by: its learnable row's (:func:`learnables`), else
+    the head of its rotations and flips."""
+    listed = {r.id for r in learnables(data, None) if r.kind == "corvette"}
+    table = _learnable(data)
+    groups: dict[str, list[str]] = {}
+    for rid in ids:
+        record = table.get(rid)
+        record = record if isinstance(record, dict) else {}
+        if not _obtainable(record):
+            continue
+        found = data.item(rid, "Product")
+        name = found.name if found is not None else rid
+        groups.setdefault(_variant_key(rid, record, name), []).append(rid)
+    out = []
+    for key, members in groups.items():
+        members.sort(key=lambda rid: (rid not in listed, _head_first(key, rid)))
+        out.append(members[0])
+    return out
 
 
 def _game(data: GameData, found) -> dict:

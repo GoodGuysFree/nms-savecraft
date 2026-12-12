@@ -62,6 +62,22 @@ def test_the_writer_puts_a_new_playthrough_in_an_empty_slot(world):
     assert 4 not in writer.empty_slots(live)
 
 
+def test_a_duplicate_that_stopped_part_way_is_still_listed(world, monkeypatch):
+    """The core names the version a duplicate makes, so one finished after Savecraft stopped
+    is matched to the vault's record and listed."""
+    live, _data, vault = world
+    with testing.game_closed():
+        ready = writer.prepare_duplicate(Place(live, "steam", 1, "A"), 4, vault_root=vault,
+                                         live_dirs=[live])
+        assert ready.plan.made
+        monkeypatch.setattr(writer, "remember", lambda *a, **k: None)   # as if it crashed after
+        assert writer.write(ready, ready.plan.confirmations).status == "done"
+    (change,) = writer.changes(vault)
+    assert change["slot"] == 4
+    assert change["what"] == ("duplicate save 'First' into slot 4 as a new playthrough"
+                              " (finished after it stopped)")
+
+
 def test_the_writer_refuses_the_save_s_own_slot_and_one_that_holds_a_save(world):
     live, _data, vault = world
     with testing.game_closed():

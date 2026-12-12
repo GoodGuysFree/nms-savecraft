@@ -2729,7 +2729,7 @@ def test_the_rewards_page_shows_what_the_account_unlocked_and_the_save_claimed(w
         assert rows == {"Metal Plating": "Free to claim in the game",
                         "the First": "Unlocked for the account"}
         assert "1 reward to claim in the game" in page.count.cget("text")
-        page.only.set(True)
+        page.status.set("Free to claim")
         page.fill()
         assert len(page.tree.get_children()) == 1
     finally:
@@ -2796,6 +2796,7 @@ def test_a_ship_holding_an_egg_offers_to_move_the_egg_out_first_and_then_is_copi
     psd["Eggs"] = [{"CreatureID": "^QUAD_PET", "CustomName": "Speckled",
                     "CreatureSeed": [True, "0x4"]}]
     psd["FreighterInventory"] = inventory()
+    psd["CurrentFreighter"] = {"Filename": "MODELS/FREIGHTER.SCENE.MBIN"}   # owned: takes an egg
     second = save("Second")
     second["BaseContext"]["PlayerStateData"]["ShipOwnership"].append(
         {"Name": "", "Resource": {"Filename": "", "Seed": [False, "0x0"]}, "Inventory": inventory()})

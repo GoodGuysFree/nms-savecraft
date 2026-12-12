@@ -47,10 +47,10 @@ def test_a_filter_that_keeps_the_line_keeps_it_chosen_and_in_view(page):
     assert page.seen and page.tree.set(page.seen[-1], "name") == "Metal Plating"
 
 
-def test_only_locked_keeps_a_locked_line_chosen_and_in_view(page):
+def test_not_unlocked_keeps_a_locked_line_chosen_and_in_view(page):
     reward = _pick(page, "Metal Plating")
     assert not reward.unlocked
-    page._only_locked(True)
+    page._only_status("Not unlocked for the account")
     assert _chosen_name(page) == ["Metal Plating"]
     assert page.tree.set(page.seen[-1], "name") == "Metal Plating"
 

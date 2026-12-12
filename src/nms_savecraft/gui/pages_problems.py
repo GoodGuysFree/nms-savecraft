@@ -823,10 +823,11 @@ class ProblemsPage(ttk.Frame):
             app.pick_save(place)
             target = app.show(page, record=False)
             target.filter.reveal(place)
+            game = p.context or None        # the game of the problem
             if page == "companions":
-                target.restore((place, ("egg", what[0]) if what else None))
+                target.restore((place, ("egg", what[0]) if what else None, game))
             else:
-                target.restore((place, None, None))
+                target.restore((place, None, None, game))
         elif page == "saves":
             app.step()
             app.pick_save(place)

@@ -205,7 +205,8 @@ def test_the_windows_kit_has_a_readme_with_the_game_data_notice():
 def test_the_windows_kit_carries_the_licence_the_guide_and_the_changelog_at_its_root():
     script = (PACKAGING / "build_portable.ps1").read_text(encoding="utf-8")
     for source, kept in (('"LICENSE"', "LICENSE.txt"), ('"docs\\using.md"', "HOW-TO-USE.md"),
-                         ('"CHANGELOG.md"', "CHANGELOG.md")):
+                         ('"CHANGELOG.md"', "CHANGELOG.md"),
+                         ('"NMSSavecraft.ico"', "NMSSavecraft.ico")):
         assert f'Copy-Item (Join-Path $root {source}) (Join-Path $OutDir "{kept}")' in script
     assert (PACKAGING.parent / "CHANGELOG.md").is_file()
 

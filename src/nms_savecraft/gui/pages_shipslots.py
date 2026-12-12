@@ -29,13 +29,14 @@ from nms_save_vault.core import api
 
 from .. import (authentication, clipboard, construction, edits, fabparts, fabship, history,
                pictures, present, saveindex, shiparchive, shipeditor, shipslots, slotflags,
-               travel, writer)
+               writer)
 from . import messagebox
 from . import actions, dots, editship, itemactions, savelist
+from .gamechoice import GAMES, game_for
 from .waiting import wait_cursor, waits
 from .scrolling import Scrolled
 from .widgets import (bind_context, FlowBar, card_keys, popup, follow_save, holds, px, types_in,
-                      with_command, wrap_to)
+                      bind_letters, wrap_to)
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +53,6 @@ ACROSS = 4
 #: What this page pastes.
 PASTE_KINDS = frozenset({"ship", "corvette", "corvette-design"})
 LIVE = "Live (with your changes)"
-#: The games of a save the Game choice shows, by context.
-GAMES = {"base": "Main game", "expedition": "Expedition"}
 #: The bottom bar's buttons, by their words: the card menu holds each of them.
 BAR = (("copy", "Copy to clipboard"), ("copy_design", "Copy design only"),
        ("copy_other", "Copy to another save..."), ("copy_live", "Copy to the live slot"),
@@ -392,10 +391,9 @@ class ShipSlotsPage(ttk.Frame):
         self._cell = 0
         self.grid_view.canvas.bind("<Configure>", self._grid_resized, add="+")
         # Ctrl+C and Ctrl+V while this page shows (a text box keeps its own)
-        for seq, handler in (("<Control-c>", self.key_copy), ("<Control-C>", self.key_copy),
-                             ("<Control-v>", self.key_paste), ("<Control-V>", self.key_paste)):
-            for key in with_command(self, seq):
-                self.app.bind_all(key, handler, add="+")
+        bind_letters(self, self.app.bind_all, {
+            "<Control-c>": self.key_copy, "<Control-C>": self.key_copy,
+            "<Control-v>": self.key_paste, "<Control-V>": self.key_paste})
         self.side = ttk.Frame(body, padding=(10, 0, 0, 0), width=px(self, SIDE_WIDTH))
         body.add(self.side, weight=0)
         self.side.pack_propagate(False)
@@ -546,10 +544,7 @@ class ShipSlotsPage(ttk.Frame):
     def _game_for(self, place, root: dict) -> str:
         """The game of ``root`` to show: of a save with both, the one picked for it, else the
         one the game loads; else the one it has (edits.game_of)."""
-        _save, contexts = api.contexts_of(root)
-        if len(contexts) < 2:
-            return edits.game_of(root)
-        return self._games.get(place) or travel.active_context(root)
+        return game_for(self._games, place, root)
 
     def _show_games(self, both: bool) -> None:
         """The Game choice, shown for a save with a main game and an expedition."""
@@ -1626,7 +1621,9 @@ class ShipSlotsPage(ttk.Frame):
                 ia.NOT_CORVETTE if card.corvette else
                 ia.NO_ARCHIVE if self.archive is None or not self.archive.size else
                 ia.NO_FREIGHTER if not self.archive.freighter else
-                ia.ARCHIVE_FULL if self.archive.full else ""), True),
+                ia.ARCHIVE_FULL if self.archive.full else
+                ia.ONLY_FLYABLE if self.root is not None and not shipslots.others_flying(
+                    self.root, slot, self.context, self.slots) else ""), True),
             "Remove design...": act("Remove design...", lambda: self._hold(
                 lambda root, c=self.context: shipslots.remove(root, at, c),
                 title="Remove design"), remove, True),

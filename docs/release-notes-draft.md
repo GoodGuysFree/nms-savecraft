@@ -129,8 +129,6 @@ NMS Save Vault core `<core version>`, wheel SHA-256 `<core wheel sha256>`.
   of every value, its seeds, its names and its base parts' places, but not every value's
   range. A damaged or hand-edited file could still put a broken value into a save. Undo puts
   that save back.
-- If Savecraft or the computer stops in the middle of duplicating a save, the half-made copy
-  may not be listed on the Changes page.
 - A saved location copied next to one the target save has is compared by whole units: two a
   hair apart can count as two, and two 1 to 1.7 units apart as one.
 - Another player's base with no facing set is offered for a copy, then refused, saying why.

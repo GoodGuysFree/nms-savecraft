@@ -16,9 +16,9 @@ from tkinter import ttk
 
 from nms_save_vault.core import api
 
-from .. import exocraft
+from .. import exocraft, freighter
 from .. import inventory_edits as ie
-from .. import clipboard, config, edits, itemclip, present, writer
+from .. import clipboard, config, edits, gamedata, itemclip, present, rewards, writer
 from ..held import CELL
 from . import actions, dots, itemactions, savelist, timing
 from .messagebox import window_title
@@ -28,7 +28,7 @@ from .scrolling import Scrolled, x11_wheel
 from .widgets import (bind_context, unbind_context, popup, MARK_RISK, MARK_WIDTH, Card, Selectable, cell_tips,
                       centre_over, closes_on_escape, copies_rows, placing, follows_sorting,
                       holds, key_words, make_sortable, menu_keys, open_menu_at, px,
-                      scrolled_tree, types_in, with_command)
+                      scrolled_tree, types_in, with_command, bind_letters)
 
 log = logging.getLogger(__name__)
 GAP = 5
@@ -61,10 +61,14 @@ LIST_SWATCH, TITLE_SWATCH = 11, 15
 SWATCH_EDGE = "#808080"
 
 
-def listed(inv) -> bool:
+def listed(inv, no_freighter: frozenset = frozenset()) -> bool:
     """Whether the page lists ``inv``: a cargo inventory, which the game no longer uses
     (:func:`inventory_edits.retired`), only while it holds something to take out; not an
-    empty grave (I don't think it makes sense to show the 'Grave')."""
+    empty grave (I don't think it makes sense to show the 'Grave'); no freighter inventory of
+    a game in ``no_freighter`` (:func:`freighter.without`: its starting grids, not the
+    player's yet)."""
+    if freighter.hides_inventory(inv, no_freighter):
+        return False
     empty = not any(s.item for s in inv.slots)
     if ie.retired(inv):
         return not empty
@@ -492,15 +496,13 @@ class InventoriesPage(ttk.Frame):
             app.bind_all(seq, self.key_delete, add="+")
         # Ctrl+C, Ctrl+V and Ctrl+Shift+V while this page shows (need 26; a text box keeps
         # its own); Ship slots has its own for ships
-        for seq, handler in (("<Control-c>", self.key_copy), ("<Control-C>", self.key_copy),
-                             ("<Control-v>", self.key_paste), ("<Control-V>", self.key_paste),
-                             # Shift+V: into the empty slots
-                             # (Alt+V; Alt was flaky, a check of an early kit: "Let's try
-                             # with shift? Shift-V for paste-on-empty-slots?"; Caps Lock: v)
-                             ("<Shift-V>", self.key_paste_empty),
-                             ("<Shift-v>", self.key_paste_empty)):
-            for key in with_command(self, seq):
-                app.bind_all(key, handler, add="+")
+        bind_letters(self, app.bind_all, {
+            "<Control-c>": self.key_copy, "<Control-C>": self.key_copy,
+            "<Control-v>": self.key_paste, "<Control-V>": self.key_paste,
+            # Shift+V: into the empty slots
+            # (Alt+V; Alt was flaky, a check of an early kit: "Let's try
+            # with shift? Shift-V for paste-on-empty-slots?"; Caps Lock: v)
+            "<Shift-V>": self.key_paste_empty, "<Shift-v>": self.key_paste_empty})
         # Shift held: the outlines show where Shift+V puts the stacks; let go, the arrangement
         # again
         self._shift = False
@@ -660,6 +662,9 @@ class InventoriesPage(ttk.Frame):
                          if i.owner == "storage"},
                         {tuple(i.where): ie.layout_seed(root, i) for i in found
                          if i.owner in ("ship", "multitool", "freighter")})
+                # a game's freighter inventories are left out while it owns no freighter
+                none = freighter.without(root)
+                found = [i for i in found if not freighter.hides_inventory(i, none)]
                 return found, exocraft.states(root), exocraft.primary(root), kept
             try:                            # a big save takes seconds: off the Tk thread
                 inventories, vehicles, primary, kept = actions.busy(
@@ -2848,13 +2853,19 @@ def add_item_rank(wanted: str, name: str, item_id: str) -> int | None:
 def catalog(data, inv=None, tolerated: bool = False) -> list[tuple]:
     """What Add item offers for ``inv``, by name: (name, id, kind, icon) of each substance and
     product the game keeps and puts there (inventory_edits.add_refused);
-    ``tolerated``: what the game never holds too (Show non-item items)."""
+    ``tolerated``: what the game never holds too (Show non-item items). A corvette part a
+    player can obtain, once, by the id the Unlocks page lists it by, not each of its rotations
+    and flips (rewards.one_per_part). Never a developer leftover (gamedata.leftovers)."""
     out = []
+    leftovers = gamedata.leftovers(data)
     for table, kind in ie.add_tables(inv):
-        for item_id in data.table(table):
-            if ie.add_refused(inv, item_id, kind, data, tolerated) is None:
-                found = data.item(item_id, kind)
-                out.append((found.name, item_id, kind, found.icon))
+        ids = [item_id for item_id in data.table(table) if item_id not in leftovers
+               and ie.add_refused(inv, item_id, kind, data, tolerated) is None]
+        if inv is not None and inv.field == "CorvetteStorageInventory":
+            ids = rewards.one_per_part(data, ids)
+        for item_id in ids:
+            found = data.item(item_id, kind)
+            out.append((found.name, item_id, kind, found.icon))
     return sorted(out, key=lambda row: row[0].casefold())
 
 

@@ -9,6 +9,7 @@ import pytest
 from nms_save_vault.core import testing
 
 from nms_savecraft import rewards
+from nms_savecraft.gui.pages_rewards import FREE, NOT_IN_SAVE, NOT_UNLOCKED, STATUS_ALL
 
 from .test_gui import close
 from .test_unlock_rewards import _row, _window, world  # noqa: F401 - the fixture
@@ -98,12 +99,11 @@ def test_the_search_looks_in_the_kind_picked_and_every_kind_in_every_kind(page):
     assert len(_names(page)) == rewards.GLYPHS      # the kind picked, all of it again
 
 
-def test_the_ticks_still_filter_the_kind_picked(page):
+def test_the_status_choice_still_filters_the_kind_picked(page):
     _pick(page, "group/account")
-    page._only_locked(True)
+    page._only_status(NOT_UNLOCKED)
     assert _names(page) == ["Metal Plating"]
-    page._only_locked(False)
-    page._only_claim(True)
+    page._only_status(FREE)
     assert _names(page) == []
 
 
@@ -128,10 +128,10 @@ def test_learn_all_of_this_kind_holds_every_one_the_save_does_not_know(page):
 def test_find_items_opens_a_row_in_its_kind(page):
     _pick(page, "titles")
     page.search_text.set("first")
-    page._only_claim(True)
+    page._only_status(FREE)
     page.show_reward("season", "CASING")
     assert page.kinds.selection() == ("season",)
-    assert page.search_text.get() == "" and not page.only.get() and not page.locked.get()
+    assert page.search_text.get() == "" and page.status.get() == STATUS_ALL
     (chosen,) = page.tree.selection()
     assert page.tree.set(chosen, "name") == "Metal Plating"
 
@@ -194,15 +194,18 @@ def test_show_only_kind_during_a_search_shows_that_kind(page):
 
 
 def test_learn_all_waits_while_the_list_shows_only_part_of_the_kind(page):
-    """With a search or Only what I can claim, Learn all learned rows not shown."""
+    """With a search or a Status choice that lists only part of what it learns, Learn all
+    learned rows not shown."""
     _pick(page, "glyphs")
     page.search_text.set("glyph 1")
     page.update()
     assert page.learn_all_btn.instate(["disabled"])
     page.search_text.set("")
-    page._only_claim(True)
+    page._only_status(FREE)
     assert page.learn_all_btn.instate(["disabled"])
-    page._only_locked(True)                     # every one it does not know: what it learns
+    page._only_status(NOT_UNLOCKED)             # the account's: none of the save's listed
+    assert page.learn_all_btn.instate(["disabled"])
+    page._only_status(NOT_IN_SAVE)              # every one it does not know: what it learns
     assert page.learn_all_btn.instate(["!disabled"])
 
 
@@ -214,7 +217,7 @@ def test_the_line_over_the_rows_says_what_is_true_of_them(page):
     _pick(page, "all")
     free = rewards.Reward("season", "FREE", "Free Thing", True, False)    # free to claim
     page.found = [free, *page.found]
-    page._only_claim(True)                      # only rewards can be claimed: the account's
+    page._only_status(FREE)                     # only rewards can be claimed: the account's
     assert _names(page) == ["Free Thing"]
     assert "account" in page.where.cget("text") and "this save" not in page.where.cget("text")
 
@@ -273,9 +276,36 @@ def test_ctrl_a_selects_every_row_listed(page):
         page.update()
         if page.focus_get() is page.tree or time.monotonic() > end:
             break
-    page.tree.event_generate("<Control-a>", when="now")
+    _press_ctrl_a(page.tree)
     page.update()
     assert set(page.tree.selection()) == set(rows)
+
+
+def _press_ctrl_a(tree):
+    """Ctrl+A as the keyboard sends it: on Windows the A key's virtual key code, which Tk
+    names by the active layout's character (with a non-Latin layout no key gives an "a")."""
+    from nms_savecraft.gui.widgets import windowing_system
+    if windowing_system(tree) == "win32":
+        tree.event_generate("<KeyPress>", keycode=ord("A"), state=4, when="now")
+    else:
+        tree.event_generate("<Control-a>", when="now")
+
+
+def test_ctrl_a_selects_every_row_with_any_keyboard_layout(page):
+    """With a non-Latin layout active, Tk names the A key by the layout's character (the
+    Hebrew layout: "Arabic_alefmaksura"), not "a": the <Control-a> binding never fired. The
+    key is the A key whatever its character (tests/test_any_layout_keys.py)."""
+    from .test_any_layout_keys import press
+    from nms_savecraft.gui.widgets import windowing_system
+    page.kinds.selection_set("glyphs")
+    page.update()
+    rows = list(page.tree.get_children())
+    assert rows
+    page.tree.selection_set(rows[0])
+    assert "<Control-Key-a>" in page.tree.bind()     # a Latin layout's A
+    if windowing_system(page.tree) == "win32":
+        press(page.tree, "a")
+        assert set(page.tree.selection()) == set(rows)
 
 
 def test_the_buttons_say_learn_or_unlock_as_the_rows_are_and_selected_comes_first(page):
@@ -301,3 +331,27 @@ def test_the_buttons_say_learn_or_unlock_as_the_rows_are_and_selected_comes_firs
     page.tree.selection_set([_row(page, "Glyph 2")])
     page.update()
     assert page.unlock_btn.cget("text") == "Learn selected"
+
+
+def test_the_status_choice_tells_the_save_from_the_account(page):
+    """Not in this save: what the save does not hold, whatever the account; Not unlocked for
+    the account: whatever the save holds (a Twitch drop the game listed as claimed in the
+    save, the account never unlocking it, shows there and says so)."""
+    _pick(page, "all")
+    twin = rewards.Reward("twitch", "TWIN", "Twin Drop", False, True)    # listed, not unlocked
+    free = rewards.Reward("season", "FREE", "Free Thing", True, False)
+    locked = rewards.Reward("twitch", "LOCKED", "Locked Drop", False, False)
+    page.found = [twin, free, locked]
+    page._only_status(STATUS_ALL)
+    rows = {page.tree.set(i, "name"): page.tree.set(i, "status")
+            for i in page.tree.get_children()}
+    assert rows["Twin Drop"] == "Not unlocked; listed as claimed in this save"
+    page._only_status(NOT_UNLOCKED)
+    assert sorted(_names(page)) == ["Locked Drop", "Twin Drop"]
+    page._only_status(NOT_IN_SAVE)
+    assert sorted(_names(page)) == ["Free Thing", "Locked Drop"]
+    page._only_status(FREE)
+    assert _names(page) == ["Free Thing"]
+    assert tuple(page.status_box.cget("values")) == (STATUS_ALL, NOT_IN_SAVE, FREE,
+                                                     NOT_UNLOCKED)
+    assert str(page.status_box.cget("takefocus")) != "0"        # reached by Tab

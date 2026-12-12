@@ -19,7 +19,7 @@ from nms_save_vault.core import api
 
 from .. import config, copies, edits, goto, held, present, share, storage, texts, travel, upgrades, writer
 from .. import appearance, construction, gates, knowledge, multitools, rewards, visited
-from .. import parkbase, systemgen, titles
+from .. import freighter, parkbase, systemgen, titles
 from .. import settlements as settlements_
 from .. import songs as songs_
 from .. import missions as missions_
@@ -2138,17 +2138,11 @@ def _move_vault(app, current: Path, root: Path) -> bool:
 
 
 def _vault_app_found() -> bool:
-    """Whether NMS Save Vault's settings are on this machine: a file of those the core reads
-    the shared vault from (its pointer, its state.json files). Without one there is no app to
-    tell of a move. Unknown (an older core): True, so the notice is never lost."""
-    candidates = getattr(getattr(api, "state", None), "state_candidates", None)
-    if not callable(candidates):
-        return True
-    try:
-        return any(Path(p).is_file() for p in candidates())
-    except (OSError, ValueError) as exc:
-        log.info("NMS Save Vault's settings could not be looked for: %s", type(exc).__name__)
-        return True
+    """Whether NMS Save Vault is set up on this machine (the core's public
+    ``api.vault_app_found``, core 0.7.3.1): without it there is no app to tell of a move.
+    Unknown (an older core): True, so the notice is never lost."""
+    found = getattr(api, "vault_app_found", None)
+    return bool(found()) if callable(found) else True
 
 
 def _empty_folder(root: Path) -> bool:
@@ -2342,8 +2336,34 @@ def _target_why(app, copy) -> Callable[[object, str], str]:
         room = (getattr(facts.get(place), "room", None) or {}).get(game) or {}
         if kind in ROOM_WORDS and room.get(kind) is False:
             return f"it has no free {ROOM_WORDS[kind]}"
+        if kind == "frigate":
+            return fleet_why(facts)(place, game)
         return ""
     return why
+
+
+#: Why a frigate does not go into a game: the game lets a frigate join only a freighter's fleet.
+NO_FREIGHTER = "it has no freighter for a frigate to join"
+
+
+def fleet_why(facts: dict) -> Callable[[object, str], str]:
+    """Why a game of the save at a place takes no frigate ("" when it does, or the save's read
+    does not say: saveindex.room_of): no freighter, or a full fleet. ``facts``: each live
+    save's, by place."""
+    def why(place, game: str) -> str:
+        room = (getattr(facts.get(place), "room", None) or {}).get(game) or {}
+        if room.get("freighter") is False:
+            return NO_FREIGHTER
+        if room.get("frigate") is False:
+            return f"its fleet is full ({copies.FLEET_LIMIT} frigates)"
+        return ""
+    return why
+
+
+def live_facts(app) -> dict:
+    """Each live save's read facts (saveindex.Facts), by place."""
+    snap = app.snapshot
+    return {s.place: s.facts for s in snap.live.saves} if snap is not None else {}
 
 
 def save_choices(app, *, leave_out=(), this=None, rows=None, source: bool = False,
@@ -3620,7 +3640,8 @@ def fetch_stored(app, stored, into: tuple[Place, str] | None = None) -> held.Cha
         # the one saved last first: the one being played, most likely
         into = ask_save(app, f"Fetch {shown} back into which save?", games=True,
                         rows=sorted(snap.saves, key=lambda s: -(s.saved_at or 0)),
-                        title="Fetch back", blocked=_base_game_why(stored) if a_base else None,
+                        title="Fetch back", blocked=_base_game_why(stored) if a_base else
+                        fleet_why(live_facts(app)) if shared.kind == "frigate" else None,
                         ok="Fetch it here")
         if into is None:
             return None
@@ -3723,8 +3744,10 @@ def _stack_inventory(app, stored, place: Place, game: str) -> tuple | None:
                             parent=app)
         return None
     came = (shared.where.get("owner"), shared.where.get("field"))
+    none = freighter.without(root)
     invs = [inv for inv in api.inventories_of(root) if inv.context == game
-            and pages_inventory.listed(inv) and not ie.tech_only(inv) and not ie.retired(inv)]
+            and pages_inventory.listed(inv, none) and not ie.tech_only(inv)
+            and not ie.retired(inv)]
     invs.sort(key=lambda inv: (inv.owner, inv.field) != came)       # its own kind first
     whys = [storage.stack_room(root, shared, tuple(inv.where), data) for inv in invs]
     if all(whys):
@@ -4405,7 +4428,9 @@ def import_from(app, into: tuple[Place, str] | None = None,
             return None
         label = f"'{shared.name}'" if shared.name else copies.A[shared.kind]
         picked = ask_save(app, f"Put {label} into which save?", games=True,
-                          title="Import from a file", ok="Put it here")
+                          title="Import from a file", ok="Put it here",
+                          blocked=fleet_why(live_facts(app)) if shared.kind == "frigate"
+                          else None)
         if picked is None:
             return None
         place, game = picked
@@ -4542,9 +4567,11 @@ def _import_many(app, files: list[Path], into: tuple[Place, str] | None = None
                    f"has the shape the save keeps one in, checked field by field."
                    f"\n\nGo on?", parent=app, yes="Import them", no="Cancel"):
         return None
+    frigates = all(getattr(s, "kind", None) == "frigate" for _f, s, _is, _o in ready)
     picked = into if into is not None else ask_save(
         app, f"Put the {len(ready)} files into which save?", games=True,
-        title="Import from a file", ok="Put them here")
+        title="Import from a file", ok="Put them here",
+        blocked=fleet_why(live_facts(app)) if frigates else None)
     target, game = picked if picked is not None else (None, "base")
     if target is None or not one_platform(app, [target]) \
             or not _ready(app, [target], title="Import from a file"):

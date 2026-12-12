@@ -187,12 +187,14 @@ These are on the asset's card and its right-click menu.
 ## Multi-tools
 
 - Shows the multi-tools you carry (up to six) and the ones in your multi-tool rack (up to 18).
+- A save on an expedition shows the expedition's multi-tools and rack. **Game** at the top switches to its main game and back.
 - **Store in the rack** and **Take out** move one between them. Dragging works too.
 - The multi-tool in use stays out.
 - **Make translucent** makes a Voltaic Staff see-through, an orange hologram. Not tested in the game yet.
 
 ## Eggs/Companions
 
+- A save on an expedition shows the expedition's companions and eggs. **Game** at the top switches to its main game and back.
 - Drag a companion onto another slot to move it there (or swap).
 - **Edit companion...** (or a double-click, here and on Assets) changes its name and its three Xeno Arena classes, Health, Agility and Combat (C, B, A or S), with the main class they make and each stat's base values. **Its species' own** brings back the classes the game gives its species; **Max** sets all three to S. Setting classes is untested in game.
 - **Unlock slot** opens a locked companion slot. **Release...** lets a companion go.
@@ -210,7 +212,8 @@ These are on the asset's card and its right-click menu.
 - Pick a kind on the left. Its rows show on the right.
 - **Unlock selected** or **Learn selected** does the rows you selected. **Unlock all** or **Learn all** does the whole kind.
 - Account rewards (expedition rewards, Twitch drops, Quicksilver items): unlock them here, then claim them in the game.
-- **Only what I can claim** shows just what you can claim now.
+- **Status** picks which rows show: **All**, **Not in this save** (the save does not have it, whatever your account), **Free to claim** (what you can claim now), or **Not unlocked for the account** (whatever the save has).
+- A reward can be in a save without your account having unlocked it. Such a row says **Not unlocked; listed as claimed in this save** (a Quicksilver item: **Not unlocked; owned in this save**).
 - Right-click something a save knows for **Forget in this save**.
 - **Legacy base parts** are the old Wood, Concrete and Metal parts the game no longer gives out.
 - **Titles**: right-click one for **Use as this save's title**.

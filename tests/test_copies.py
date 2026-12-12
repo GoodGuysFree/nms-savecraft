@@ -14,6 +14,10 @@ SHIP = "MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN"
 CORVETTE = "MODELS/COMMON/SPACECRAFT/BIGGS/BIGGS.SCENE.MBIN"
 HASHED = "^" + bytes.fromhex("8080B7B5DD85").decode("utf-8", "surrogateescape")
 
+#: A freighter the game owns (``CurrentFreighter.Filename`` set): its inventories take eggs.
+FREIGHTER_OWNED = {"Filename": "MODELS/COMMON/SPACECRAFT/INDUSTRIAL/FREIGHTERS/"
+                                "CAPITALFREIGHTER_PROC.SCENE.MBIN"}
+
 
 def tool(name, seed):
     return {"Name": name, "Resource": {"Filename": TOOL, "Seed": [True, f"0x{seed:X}"]},
@@ -909,6 +913,7 @@ def test_an_egg_goes_into_the_freighter_before_an_exocraft(world):
     psd["ShipOwnership"][0]["Inventory"] = dict(hold(), Slots=[egg_item(9, x) for x in range(4)])
     psd["VehicleOwnership"] = [exocraft("")]
     psd["FreighterInventory"] = hold()
+    psd["CurrentFreighter"] = FREIGHTER_OWNED          # the freighter takes an egg once owned
     testing.write_steam_save(live, 2, root, name="Target")
     _wanted, edit = copy_into_target(live, vault, "egg", "Speckled")
     assert edit.what.endswith("to Freighter")
@@ -1055,7 +1060,8 @@ def test_a_ship_s_egg_moves_out_to_the_exosuit_or_the_freighter_and_then_the_shi
     psd = root["BaseContext"]["PlayerStateData"]
     psd.update(Eggs=[egg("Speckled", 4), egg("Spotted", 5)],
                Inventory=dict(hold(), Slots=[egg_item(9, x) for x in range(3)]),   # one free
-               FreighterInventory=hold(), FreighterInventory_TechOnly=hold())
+               FreighterInventory=hold(), FreighterInventory_TechOnly=hold(),
+               CurrentFreighter=FREIGHTER_OWNED)
     testing.write_steam_save(live, 1, root, name="Source")
     source = root_of(live, 1)
     nest_asset = asset(source, "ship", "Nest")

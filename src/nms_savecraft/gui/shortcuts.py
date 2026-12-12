@@ -77,7 +77,7 @@ SHORTCUTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (SHIP_SLOTS, "Del", "Remove the design chosen in the side panel (after a question)", ()),
     (OTHER_PAGES, "Enter, Escape", "Find items: search; clear the search", ()),
     (OTHER_PAGES, "Escape", "History: stop Compare to...", ()),
-    (OTHER_PAGES, "Ctrl+A", "Unlocks: select every row", ()),
+    (OTHER_PAGES, "Ctrl+A", "Unlocks: select every row", ("<Control-a>", "<Control-A>")),
     (OTHER_PAGES, "Enter, Ctrl+C", "Raw view: find the next (in its Find box), read more of the "
      "row; copy the value", ()),
     (DIALOGS, "Enter", "Answer with the button that has the keyboard, else the default one "
@@ -88,9 +88,11 @@ SHORTCUTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
      ("<Control-Return>",)),
 )
 
-#: Keys the code binds that are no shortcut: the mouse, what a window does, typing tracked.
+#: Keys the code binds that are no shortcut: the mouse, what a window does, typing tracked,
+#: and any key with Control or Shift ("<Control-Key>"), which finds the letter keys above
+#: whatever the keyboard layout (widgets.bind_letters).
 NOT_KEYS = ("Button", "Motion", "Configure", "Destroy", "Leave", "<Enter>", "Focus", "Map",
-            "Wheel", "Double-", "Triple-", "KeyRelease", "KeyPress-Shift")
+            "Wheel", "Double-", "Triple-", "KeyRelease", "KeyPress-Shift", "-Key>")
 
 
 def keys_covered() -> set[str]:

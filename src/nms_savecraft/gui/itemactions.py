@@ -39,6 +39,8 @@ CHOOSE_ARCHIVED = "choose an archived ship"
 NO_ARCHIVE = "this save has no Starship Archive"
 ARCHIVE_FULL = "the Starship Archive is full"
 NO_FREIGHTER = "no freighter owned: obtain a freighter to use the archive"
+#: Archive ship on the only ship of a save the game can fly (it keeps one out of the archive).
+ONLY_FLYABLE = "it is the only ship here the game can fly"
 EMPTY = "the slot is empty"
 CORVETTES = "corvettes only"
 UNLINKED = "its design is not linked"
@@ -608,7 +610,9 @@ def _other_game(app, copy, act) -> Action:
     a = copy.asset
     other = "expedition" if a.context == "base" else "base"
     why = (NOT_CHANGED if not writer.changed_place(copy.place)
-           else "" if other in games_of(app, copy) else NO_EXPEDITION)
+           else NO_EXPEDITION if other not in games_of(app, copy)
+           else actions.fleet_why(actions.live_facts(app))(copy.place, other)
+           if a.kind == "frigate" else "")
     return act(f"Copy to {copies.GAMES[other]}", lambda: actions.copy_to_game(app, copy, other),
                why, True)
 

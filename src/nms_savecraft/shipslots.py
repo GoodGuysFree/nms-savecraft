@@ -195,6 +195,27 @@ def flies(entry: object) -> bool:
         and bool(seed) and seed[0] is True
 
 
+def draft_slot(psd: object) -> object:
+    """The ship slot the corvette workshop holds a draft for, or None. The index stays after
+    the workshop is done, so it counts only while a draft is there (a leftover index without a
+    draft is the normal state)."""
+    if not any(construction.is_draft(b) for b in api.items(psd, "PersistentPlayerBases")):
+        return None
+    return api.get(psd, "CorvetteEditAssociatedShipIndex")
+
+
+def others_flying(root: dict, slot: int, context: str = "base",
+                  s: Slots | None = None) -> list[int]:
+    """The ship slots other than ``slot`` holding a ship the game loads: one with a model and a
+    valid seed, a corvette only with its design. The game keeps at least one. ``s``: the
+    slots of ``root``'s ``context`` when already read."""
+    s = s if s is not None else slots_of(root, context)
+    entries = api.items(copies._node(root, _psd_at(root, context)), "ShipOwnership")
+    return [c.slot for c in s.cards if c.asset is not None and c.slot != slot
+            and (not c.corvette or c.designs) and c.slot < len(entries)
+            and flies(entries[c.slot])]
+
+
 def _psd_at(root: dict, context: str) -> tuple:
     return psd_path(root, context)
 
@@ -204,10 +225,7 @@ def refusal(root: dict, slot: int, context: str = "base") -> str | None:
     holds a draft for it, or the player is aboard it."""
     at = _psd_at(root, context)
     psd = copies._node(root, at)
-    # the index stays after the workshop is done: refused only while a draft is there
-    # (a leftover index without a draft is the normal state)
-    if api.get(psd, "CorvetteEditAssociatedShipIndex") == slot and any(
-            construction.is_draft(b) for b in api.items(psd, "PersistentPlayerBases")):
+    if draft_slot(psd) == slot:
         return ("This corvette is being edited at the workshop: finish or cancel that in the "
                 "game first.")
     spawn = copies._node(root, at[:-1] + ("SpawnStateData",))
@@ -381,11 +399,7 @@ def delete(root: dict, slot: int, context: str = "base", *, name_of=None) -> Edi
     if api.get(psd, "PrimaryShip") == slot:
         raise EditError("This is the ship you fly in that save: make another one current "
                         "first, then delete it.")
-    # the game keeps one ship: one with a model and a valid seed (a corvette only with its
-    # design)
-    entries = api.items(psd, "ShipOwnership")
-    if not any(c.asset is not None and c.slot != slot and (not c.corvette or c.designs)
-               and c.slot < len(entries) and flies(entries[c.slot]) for c in s.cards):
+    if not others_flying(root, slot, context, s):
         raise EditError("This is the only ship in that save: the game keeps at least one.")
     why = refusal(root, slot, context)
     if why:

@@ -17,7 +17,7 @@ from tkinter import font as tkfont
 from tkinter import messagebox as windows_boxes
 from tkinter import ttk
 
-from .widgets import centre_over, px, selectable_labels, selected_words, with_command
+from .widgets import bind_letters, centre_over, px, selectable_labels, selected_words, with_command
 
 #: The window's own title bar, on every box (the bold line inside names the box).
 APP_NAME = "NMS Savecraft"
@@ -303,8 +303,7 @@ def _box(title: str, message: str, kind: str, answers: tuple[str, ...], options:
     if isinstance(field, tk.Text):
         for seq in with_command(field, "<Control-Return>"):
             field.bind(seq, lambda e: (done(default), "break")[1])
-    for seq in with_command(win, "<Control-c>"):
-        win.bind(seq, copy)
+    bind_letters(win, win.bind, {"<Control-c>": copy}, add=None)
     win.protocol("WM_DELETE_WINDOW", lambda: done(away))
     centre_over(win, parent)
     win.deiconify()

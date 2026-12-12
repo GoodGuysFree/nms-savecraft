@@ -23,7 +23,7 @@ from nms_save_vault.core import api
 
 from . import authentication, construction, copies, eggcheck, missions, multitools, present
 from . import inventory_edits as ie
-from . import exocraft, orb, shiparchive, shipslots, toolrack, writer
+from . import exocraft, freighter, orb, shiparchive, shipslots, toolrack, writer
 from .edits import Edit, EditError, game_of, psd_path
 
 log = logging.getLogger(__name__)
@@ -317,7 +317,6 @@ def lost_authentication(look: Look) -> list[Problem]:
     (offered where it can be made: not for a seed marked not valid); a Fabricator-built ship
     is never one."""
     root, out = look.root, []
-    game = game_of(root)
     for context in _contexts(root):
         s = shipslots.slots_of(root, context)
         for slot in authentication.lost_slots(root, context, look.data):
@@ -331,8 +330,8 @@ def lost_authentication(look: Look) -> list[Problem]:
                 "auth", f"{who}{_game(context)} is not authenticated: Fabricator parts left in "
                         f"its look make the game build it without its seed{trade}.",
                 "Empty its look of those parts, so the game builds it from its seed again.",
-                context=context, where=("shipslots", slot, None) if context == game else (),
-                args=(context, slot), asset="Corvette" if what == "corvette" else "Starship"))
+                context=context, where=("shipslots", slot, None), args=(context, slot),
+                asset="Corvette" if what == "corvette" else "Starship"))
     return out
 
 
@@ -369,10 +368,9 @@ def eggs(look: Look) -> list[Problem]:
     add the missing item, remove an extra one or one whose record is empty. An egg of a
     creature the game data doesn't know is listed, left as it is (DESIGN.md S7)."""
     root, out = look.root, []
-    game = game_of(root)
     for i in eggcheck.judged(eggcheck.issues(root), look.data, look.base_version):
         label = _egg_label(root, i.context, i.egg)
-        where = ("companions", i.egg - 1) if i.context == game else ()
+        where = ("companions", i.egg - 1)       # of either game: the page shows both
         if i.kind == eggcheck.UNKNOWN:
             out.append(Problem("egg", f"{label}: {eggcheck.UNKNOWN_WORDS}.", warning=True,
                                context=i.context, where=where))
@@ -425,9 +423,12 @@ def damaged(look: Look) -> list[Problem]:
     Technology not installed yet, and nothing damaged: a warning (it is how the
     game leaves what you place until you install it)."""
     root, out = look.root, []
+    none = freighter.without(root)
     for inv in api.inventories_of(root):
         if exocraft.never_owned(inv.owner, inv.index, look.data):
             continue                    # the cut Hovercraft: never shown
+        if freighter.hides_inventory(inv, none):
+            continue                    # no freighter owned: its starting grids, never shown
         if not ie.repairs(inv):
             continue
         tech = [s for s in inv.slots if s.item and ie.needs_repair(s)]
@@ -507,7 +508,6 @@ def tool_order(look: Look) -> list[Problem]:
     them when it next saves (tests/test_multitool_gap.py). Fix it moves the
     ones it keeps up, as every change Savecraft makes does."""
     root, out = look.root, []
-    game = game_of(root)
     for context in _contexts(root):
         path = psd_path(root, context)
         tools = api.items(api.get(root, *path), multitools.LIST)
@@ -531,7 +531,7 @@ def tool_order(look: Look) -> list[Problem]:
                      f"drops the ones after it ({_some(lost)}) when it next saves.")
             fix = "Move them up, so the game keeps them."
         out.append(Problem("multitools", words, fix, context=context,
-                           where=("multitools",) if context == game else (), args=(context,)))
+                           where=("multitools",), args=(context,)))
     return out
 
 
@@ -543,22 +543,20 @@ def storage_gaps(look: Look) -> list[Problem]:
     expect it), or between the ships of the Starship Archive (the game would take out the wrong
     ship). Savecraft leaves both alone."""
     root, out = look.root, []
-    game = game_of(root)
     for context in _contexts(root):
         if shiparchive.archive_of(root, context).gap:
             out.append(Problem(
                 "storage", f"The Starship Archive{_game(context)} has an empty place between its "
                            f"ships: the game would take out the wrong ship after it. Savecraft "
                            f"leaves the archive alone.",
-                context=context, where=("shipslots", None, None) if context == game else (),
-                asset="Starship Archive"))
+                context=context, where=("shipslots", None, None), asset="Starship Archive"))
         if toolrack.rack_of(root, context).gap:
             out.append(Problem(
                 "storage", f"The multi-tool rack storage{_game(context)} has an empty place "
                            f"between its multi-tools, which the game does not expect. Savecraft "
                            f"leaves the rack alone.",
                 warning=True, context=context,
-                where=("multitools",) if context == game else (), asset="Multi-tool rack"))
+                where=("multitools",), asset="Multi-tool rack"))
     return out
 
 
@@ -577,9 +575,12 @@ def unknown_items(look: Look) -> list[Problem]:
     if look.data is None or _newer(look):
         return []
     root, out = look.root, []
+    none = freighter.without(root)
     for inv in api.inventories_of(root):
         if exocraft.never_owned(inv.owner, inv.index, look.data):
             continue                    # the cut Hovercraft: never shown
+        if freighter.hides_inventory(inv, none):
+            continue                    # no freighter owned: its starting grids, never shown
         ids: list[str] = []
         for s in inv.slots:
             if s.item and copies.egg_number(s.item) is None and look.data.item(
@@ -688,8 +689,9 @@ def expedition_assets(look: Look) -> list[Problem]:
     """What the save's expedition part holds: a new expedition replaces that part, and what is
     in it is lost (marks.py, "E")."""
     held: dict[str, int] = {}
+    none = freighter.without(look.root)
     for a in api.assets_of(look.root):
-        if a.context == "expedition":
+        if a.context == "expedition" and not freighter.hides_asset(a, none):
             held[a.kind] = held.get(a.kind, 0) + 1
     if not held:
         return []

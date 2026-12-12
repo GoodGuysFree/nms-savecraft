@@ -214,6 +214,7 @@ Copy-Item (Join-Path $emb "LICENSE.txt") (Join-Path $OutDir "PYTHON_LICENSE.txt"
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $OutDir "LICENSE.txt")
 Copy-Item (Join-Path $root "docs\using.md") (Join-Path $OutDir "HOW-TO-USE.md")
 Copy-Item (Join-Path $root "CHANGELOG.md") (Join-Path $OutDir "CHANGELOG.md")
+Copy-Item (Join-Path $root "NMSSavecraft.ico") (Join-Path $OutDir "NMSSavecraft.ico")
 Copy-Item (Join-Path $pkgDir "README-windows.txt") (Join-Path $OutDir "README.txt")
 
 Copy-Item (Join-Path $emb "$tag.zip") $runtime

@@ -37,7 +37,6 @@ order were fixed, these were left as is:
 - **Two identical stacks moved both ways between two saves in one batch**, or an asset edited
   after a move and moved back, can be written in a less safe order (not the receiving save
   first).
-- **A duplicate cut off by a crash** may not show on the Changes page.
 
 Found in a code review (2026-12-01) and left as is, each judged low:
 

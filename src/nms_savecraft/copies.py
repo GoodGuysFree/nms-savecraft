@@ -37,6 +37,7 @@ import re
 
 from nms_save_vault.core import api
 
+from . import freighter
 from .edits import Edit, EditError, find, psd_path, warning
 
 #: What can be copied now, and the list it lives in.
@@ -1080,8 +1081,7 @@ def place_frigate(target: dict, entry: dict, what: str, context: str = "base") -
     ``context`` in the decoded save ``target``, which needs a freighter for it to join."""
     psd = psd_path(target, context)
     node = _node(target, psd)
-    model = api.get(node, "CurrentFreighter", "Filename")
-    if not (isinstance(model, str) and model.strip()):
+    if not freighter.owns(node):
         raise EditError("That save has no freighter for a frigate to join.")
     fleet = api.get(node, "FleetFrigates")
     if not isinstance(fleet, list):
@@ -1310,11 +1310,13 @@ def _egg_parts(source: dict, asset: api.Asset) -> tuple[api.Asset, dict, list]:
 def egg_homes(root: dict, context: str, room: int = 1) -> list[api.Inventory]:
     """Where an egg's item can go in ``context`` of the save ``root``: the first inventory
     with ``room`` free slots of the exosuit, of the freighter and of the storage containers,
-    those that have one, in that order."""
+    those that have one, in that order. Not the freighter's while the game owns none (its
+    starting grids, which Savecraft does not list)."""
     from . import inventory_edits as ie
-    out = {}
+    out, none = {}, freighter.without(root)
     for inv in api.inventories_of(root):
         if inv.context == context and inv.owner in _EGG_HOMES and inv.owner not in out \
+                and not freighter.hides_inventory(inv, none) \
                 and not ie.tech_only(inv) and not ie.retired(inv) \
                 and len(ie.free_slots(inv)) >= room \
                 and (inv.owner != "storage" or _CONTAINER.fullmatch(inv.field)):

@@ -14,7 +14,7 @@ from ..saveindex import Place
 from . import messagebox
 from . import actions, listmenus
 from .widgets import (centre_over, closes_on_escape, copies_rows, fits_columns, fits_text, px,
-                      scrolls_sideways, with_command, wrap_to)
+                      scrolls_sideways, bind_letters, wrap_to)
 
 
 def to_clipboard(widget: tk.Misc, text: str) -> None:
@@ -90,8 +90,9 @@ class RawView:
         # the buttons on a field's row; Ctrl+C copies its value, in this
         # window's list only: the Find box copies its own words
         listmenus.on_right(tree, self.row_menu)
-        for key in with_command(tree, "<Control-c>", "<Control-C>"):
-            tree.bind(key, lambda e: self.copy_value() or "break")
+        bind_letters(tree, tree.bind, {"<Control-c>": lambda e: self.copy_value() or "break",
+                                       "<Control-C>": lambda e: self.copy_value() or "break"},
+                     add=None)
         copies_rows(tree, ctrl_c=False)  # its rows as text: Ctrl+Shift+C, Copy text
 
         foot = ttk.Frame(frm)

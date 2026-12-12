@@ -113,7 +113,9 @@ def test_a_ship_with_nothing_in_its_inventories_is_archived_without_a_question()
     (2, {}, "empty"),
     (3, {}, "corvettes"),
     (0, {"state": "InShip"}, "aboard"),
-    (0, {"CorvetteEditAssociatedShipIndex": 0}, "workshop"),
+    (0, {"CorvetteEditAssociatedShipIndex": 0, "PersistentPlayerBases": [
+        {"BaseType": {"PersistentBaseTypes": "UITempShipBase"}, "UserData": 4444444444,
+         "Objects": []}]}, "workshop"),
 ])
 def test_what_the_game_refuses_is_refused(slot, kw, why):
     with pytest.raises(EditError, match=why):
