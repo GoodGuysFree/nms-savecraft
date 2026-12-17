@@ -6,8 +6,8 @@ almost every change can be undone.
 
 ## Status
 
-0.1.1 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
-PC). About 4,800 tests (`uv run --extra dev pytest`).
+0.1.2 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
+PC). About 5,000 tests (`uv run --extra dev pytest`).
 Development needs the [NMS Save Vault](https://github.com/GoodGuysFree/nms-save-vault)
 checkout beside this one, in a folder named `NMSVault`: its core library comes from there.
 From this repo's folder:
@@ -26,7 +26,9 @@ On Windows:
 1. Download `NMSSavecraft-<version>-windows.zip` from the release and check it against its
    `.sha256` file if you like.
 2. Extract it anywhere, then run `NMSSavecraft\NMSSavecraft.exe`. Nothing is installed: delete
-   the folder to remove it.
+   the folder to remove it. Or run `install.bat` in that folder: it copies it to
+   `%LOCALAPPDATA%\Programs\NMSSavecraft` and offers a Desktop and a Start Menu shortcut, and
+   `uninstall.bat` removes them; neither touches your saves, vault or settings.
 3. Windows may warn about a program downloaded from the internet (SmartScreen). The launcher is
    the Python Software Foundation's signed `pythonw.exe` renamed; Savecraft has no signature of
    its own. Choose **More info**, then **Run anyway**.
@@ -42,8 +44,8 @@ On Linux and macOS:
 - **Linux (x86_64):** download `NMSSavecraft-<version>-linux-x86_64.tar.gz`, extract it, and run
   `./NMSSavecraft` in the `NMSSavecraft-<version>` folder. Steam saves (Proton) are changed.
 - **macOS (Apple silicon):** download `NMSSavecraft-<version>-macos-arm64.tar.gz`, extract it,
-  and open `NMSSavecraft.app` in the `NMSSavecraft-<version>` folder (right-click, **Open**, the
-  first time). macOS: waiting for confirmation - if you use it, please report.
+  and open `NMSSavecraft.app` in the `NMSSavecraft-<version>` folder (its `README.txt` says how to
+  let macOS open it the first time). macOS: waiting for confirmation - if you use it, please report.
 
 Copy your save folder first: each kit's `README.txt` says where it is and how.
 

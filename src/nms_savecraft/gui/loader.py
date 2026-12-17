@@ -124,6 +124,12 @@ class Snapshot:
         return any(s.place == place and "expedition" in (s.facts.galaxy or ())
                    for s in self.live.saves)
 
+    def games_of(self, place: saveindex.Place) -> set:
+        """The games ("base", "expedition") the live save at ``place`` has: no "base" for a
+        save with only an expedition (a new game started on one); empty when not known."""
+        s = next((s for s in self.live.saves if s.place == place), None)
+        return set(s.facts.galaxy or ()) if s is not None else set()
+
     def place_code(self, place: saveindex.Place) -> str:
         """The save's short code: "S3", "S2.3" with several accounts of its platform."""
         return present.place_code(place, (self.accounts or {}).get(place.folder))

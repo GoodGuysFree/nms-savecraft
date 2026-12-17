@@ -21,10 +21,11 @@ from .. import inventory_edits as ie
 from .. import clipboard, config, edits, gamedata, itemclip, present, rewards, writer
 from ..held import CELL
 from . import actions, dots, itemactions, savelist, timing
+from .gamechoice import PickedGames
 from .messagebox import window_title
 from .waiting import wait_cursor, waits
 from .pages_items import owner_names
-from .scrolling import Scrolled, x11_wheel
+from .scrolling import Scrolled, fit_rows, x11_wheel
 from .widgets import (bind_context, unbind_context, popup, MARK_RISK, MARK_WIDTH, Card, Selectable, cell_tips,
                       centre_over, closes_on_escape, copies_rows, placing, follows_sorting,
                       holds, key_words, make_sortable, menu_keys, open_menu_at, px,
@@ -303,6 +304,8 @@ class InventoriesPage(ttk.Frame):
         # combobox label -> the game it shows of a save with an expedition ("base" or
         # "expedition", each listed as a save of its own); else None
         self.games: dict[str, str | None] = {}
+        # the game shown of each save with both, kept for the next start (gamechoice)
+        self.kept_games = PickedGames(app, "inventories")
         self.inventories: list[api.Inventory] = []
         self.container: api.Inventory | None = None
         self.sel: api.Slot | None = None
@@ -536,8 +539,7 @@ class InventoriesPage(ttk.Frame):
             self.draw()                     # the clipboard changed on another page
         # the save picked last on another page, when this one lists it
         want = self.app.picked_save() if hasattr(self.app, "picked_save") else None
-        label = next((k for k, s in self.places.items() if want is not None and s.place == want),
-                     None)
+        label = self._label_for(want)
         if label is not None and want != self.shown:
             self.save.set(label)
             self._fill_containers()
@@ -556,20 +558,23 @@ class InventoriesPage(ttk.Frame):
         snap = self.snap
         self.places, self.games = {}, {}
         for s in self.filter.shown(snap.live.saves):            # the platforms ticked, in order
-            both = "expedition" in (s.facts.galaxy or ())
+            # a main game and an expedition; a save with only an expedition (a new game
+            # started on one) is listed once, as the save it is
+            both = {"base", "expedition"} <= set(s.facts.galaxy or ())
             for game in (("base", "expedition") if both else (None,)):
                 label = snap.picker_label_of(s, game or "")     # with its game release
                 self.places[label], self.games[label] = s, game
         self.box.configure(values=list(self.places))
         # the save shown, else the one picked last (at start: the one picked when the window
         # was last closed: "let's remember the last save file that was
-        # selected"), else the first
+        # selected"), else the first; of a save with both games, the game last shown of it
+        # here, else the one the game loads
         want = self.app.picked_save() if hasattr(self.app, "picked_save") else None
+        first = next(iter(self.places.values()), None)
         label = next((k for k, s in self.places.items() if keep and s.place == keep[0]
                       and self.games.get(k) in (None, keep[1])),
-                     next((k for k, s in self.places.items()
-                           if not keep and want is not None and s.place == want),
-                          next(iter(self.places), "")))
+                     (None if keep else self._label_for(want))
+                     or self._label_for(first.place if first is not None else None) or "")
         self.save.set(label)
         self._fill_containers(keep[1:] if keep else None)
         if want is None and hasattr(self.app, "pick_save"):
@@ -598,6 +603,8 @@ class InventoriesPage(ttk.Frame):
             self.app.step()
         if chosen is not None and hasattr(self.app, "pick_save"):
             self.app.pick_save(chosen.place)        # followed by the other pages (2026-11-21)
+        if chosen is not None and game is not None:
+            self.kept_games[chosen.place] = game
         self._fill_containers()
 
     def follow(self, moved) -> None:
@@ -623,6 +630,8 @@ class InventoriesPage(ttk.Frame):
             return
         if hasattr(self.app, "pick_save"):
             self.app.pick_save(place)               # Back to a save picks it again
+        if self.games.get(label) is not None:
+            self.kept_games[place] = self.games[label]
         self.save.set(label)
         self._fill_containers(tuple(keep))
 
@@ -955,6 +964,8 @@ class InventoriesPage(ttk.Frame):
         if label is None:
             self.app.set_status("That save is not on this machine now; the list was read again.")
             return
+        if self.games.get(label) is not None:
+            self.kept_games[place] = self.games[label]
         if label != self.save.get():
             self.save.set(label)
             self._fill_containers()
@@ -2554,6 +2565,16 @@ class InventoriesPage(ttk.Frame):
             make = ie.copy_to if copy else ie.move_to
             self._edit(lambda r: make(r, ref, where, *x_y, self._data()), place)
 
+    def _label_for(self, place) -> str | None:
+        """The list's label of the save at ``place`` when nothing else says which game: of
+        the game last shown of it here (kept for the next start), else the one the game
+        loads; None when it is not listed."""
+        s = next((s for s in self.places.values() if place is not None and s.place == place),
+                 None)
+        if s is None:
+            return None
+        return self._label_of(place, self.kept_games.get(place) or s.facts.active)
+
     def _label_of(self, place, context: str | None = None) -> str | None:
         """The list's label of the save at ``place``: of its game ``context`` when its
         expedition is listed apart."""
@@ -3095,6 +3116,7 @@ def add_item_dialog(parent, app, data, inv=None, most=None) -> tuple[str, str, i
     chosen()
     ttk.Button(row, text="Cancel", command=win.destroy).pack(side="right", padx=6)
     closes_on_escape(win)
+    fit_rows(win, tree)
     centre_over(win, parent)
     entry.focus_set()
     win.grab_set()

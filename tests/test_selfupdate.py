@@ -74,6 +74,7 @@ def _fake_urlopen(payload):
 
 
 def test_fetch_latest_picks_up_the_zip_asset(monkeypatch):
+    monkeypatch.setattr(updates, "platform_key", lambda: "windows")
     url = "https://github.com/o/r/releases/download/v9.9.9/NMSSavecraft-Setup-v9.9.9.zip"
     monkeypatch.setattr(
         updates.urllib.request,
@@ -275,6 +276,8 @@ def test_powershell_being_unavailable_is_an_error_not_a_pass(monkeypatch, tmp_pa
 @pytest.fixture
 def staged(tmp_path, monkeypatch):
     """A full prepare() against local files: no network, no PowerShell, no real install."""
+    if updates.os.name != "nt":
+        pytest.skip("the Windows way; Linux has test_linux_update.py")
     install = _fake_install(tmp_path / "installed", version="0.0.1")
     source = _release_zip(tmp_path / "source.zip", version="9.9.9")
 

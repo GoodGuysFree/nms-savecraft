@@ -146,7 +146,7 @@ def test_the_macos_kit_has_an_app_around_the_same_runtime(tmp_path):
         readme = tar.extractfile(f"{top}/README.txt").read().decode("utf-8")
         info = tar.extractfile(f"{top}/BUILD-INFO.txt").read().decode("utf-8")
     # the bundle's launcher climbs out of NMSSavecraft.app/Contents/MacOS to the kit's folder
-    assert '"$(dirname -- "$0")"/../../.. ' in launcher and "\r" not in launcher
+    assert '"$(dirname -- "$self")"/../../.. ' in launcher and "\r" not in launcher
     assert "-m nms_savecraft" in launcher and "_runtime/python/bin/python3" in launcher
     assert "<string>NMSSavecraft</string>" in plist and "<string>9.9.9</string>" in plist
     assert "<string>APPL</string>" in plist

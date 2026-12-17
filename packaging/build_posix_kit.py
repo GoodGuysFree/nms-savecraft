@@ -75,7 +75,15 @@ LAUNCHER = """\
 # NMS Savecraft launcher. Keep it with the _runtime folder beside it: the interpreter and the
 # app both live in there.
 set -eu
-here=$(CDPATH= cd -- "$(dirname -- "$0")"{up} && pwd -P)
+self=$0
+[ -L "$self" ] && self=$(readlink -f -- "$self")
+here=$(CDPATH= cd -- "$(dirname -- "$self")"{up} && pwd -P)
+# an update cut short (the computer stopped half-way): the old version back in place
+if ! [ -e "$here/_runtime" ] && [ -d "$here/.update/old/_runtime" ]; then
+    mv "$here/.update/old/_runtime" "$here/_runtime"
+fi
+NMSSAVECRAFT_PORTABLE_ROOT="$here"
+export NMSSAVECRAFT_PORTABLE_ROOT
 PYTHONPATH="$here/_runtime/app"
 export PYTHONPATH
 PYTHONNOUSERSITE=1
@@ -131,9 +139,10 @@ Savecraft finds the saves in every Steam library by itself.""",
      runs the _runtime folder beside it, so it does not work on its own in Applications.
 
   Savecraft is not signed by a registered Apple developer, so macOS refuses the first
-  launch. Right-click NMSSavecraft.app, choose Open, then Open again; once is enough. If
-  macOS still refuses, run this once in Terminal, in the folder above this one:
+  launch. Run this once in Terminal, in the folder above this one, then open it:
       xattr -dr com.apple.quarantine NMSSavecraft-{version}
+  (Up to macOS 14, right-clicking NMSSavecraft.app and choosing Open, then Open again, may
+  do instead.)
 
 Savecraft looks for the saves there by itself. It is built for Apple silicon (M1 and later).""",
 }
@@ -141,6 +150,14 @@ Savecraft looks for the saves there by itself. It is built for Apple silicon (M1
 SETTINGS = {
     "linux": "~/.local/share/nms-savecraft",
     "macos": "~/Library/Application Support/NMS Savecraft",
+}
+
+
+UPDATING = {
+    "linux": """Install update then downloads the new version and puts it in this folder, if the
+folder is yours to change; the folder keeps its name.""",
+    "macos": """It does not update itself on macOS yet: download the new kit from the
+releases page.""",
 }
 
 
@@ -166,8 +183,7 @@ To start:
 {START[target.key].format(version=version)}
 Close No Man's Sky before changing a save. Savecraft carries the game data it needs for
 No Man's Sky {game_data}, and goes online only to check GitHub for a newer version, if you
-allow it. Updating in place is for Windows only: on {target.title}, download the new kit from
-the releases page.
+allow it. {UPDATING[target.key]}
 
 The game data it carries (item names, icons, pictures and tables from No Man's Sky) belongs to
 Hello Games and is not covered by Savecraft's GPL-3.0 license (LICENSE.txt).
@@ -227,6 +243,8 @@ def _copy_runtime(tar: tarfile.TarFile, source: Path, prefix: str) -> list[str]:
     names = []
     with tarfile.open(source, "r:gz") as src:
         for member in src:
+            if "__pycache__" in member.name.split("/"):
+                continue        # Python writes its own, so they never stay as they came
             member.name = f"{prefix}/{member.name}"
             if member.islnk():
                 member.linkname = f"{prefix}/{member.linkname}"

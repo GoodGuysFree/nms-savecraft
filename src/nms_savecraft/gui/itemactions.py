@@ -290,7 +290,9 @@ def of_asset(app, copy, *, here: str, kind: str | None = None, missing: str = ""
         changes.append(act("Move to another save...", lambda: actions.move_to(app, copy),
                            _move_why(app, copy), True))
         changes.append(_park(app, copy, act))
-        changes.append(_other_game(app, copy, act))
+        other = _other_game(app, copy, act)
+        if other is not None:
+            changes.append(other)
     if kind == "base":                  # a base parked too
         changes.append(_park(app, copy, act))
     if ships:
@@ -602,15 +604,19 @@ def games_of(app, copy) -> set:
     return set(live.facts.galaxy) if live is not None else set()
 
 
-def _other_game(app, copy, act) -> Action:
+def _other_game(app, copy, act) -> Action | None:
     """Copy to the expedition, or to the main game (S26): a copy, not a move
-    (Copy makes sense to/from expedition. Move, not so much); the one in use may go too."""
+    (Copy makes sense to/from expedition. Move, not so much); the one in use may go too.
+    None for a save with only an expedition: it has no main game to copy to."""
     if copy is None:
         return act(f"Copy to {copies.GAMES['expedition']}", None, "", True)
     a = copy.asset
     other = "expedition" if a.context == "base" else "base"
+    games = games_of(app, copy)
+    if other == "base" and games and "base" not in games:
+        return None
     why = (NOT_CHANGED if not writer.changed_place(copy.place)
-           else NO_EXPEDITION if other not in games_of(app, copy)
+           else NO_EXPEDITION if other not in games
            else actions.fleet_why(actions.live_facts(app))(copy.place, other)
            if a.kind == "frigate" else "")
     return act(f"Copy to {copies.GAMES[other]}", lambda: actions.copy_to_game(app, copy, other),

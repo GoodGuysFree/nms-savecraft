@@ -11,6 +11,8 @@ from nms_save_vault.core import api, testing
 
 from nms_savecraft import assets
 
+from . import real_saves
+
 SHIP = "MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN"
 OTHER = "MODELS/COMMON/SPACECRAFT/SHUTTLE/SHUTTLE_PROC.SCENE.MBIN"
 
@@ -233,13 +235,56 @@ def test_a_save_that_cannot_be_read_never_stops_the_others(folder):
     assert {c.place.slot for c in index.copies} == {4}
 
 
+@pytest.fixture(scope="session")
+def real_facts_cache(tmp_path_factory) -> Path:
+    """One cache of save facts for a worker's slow tests: each save is read once (a cached
+    fact is known by its data's SHA-256, so the tests cannot see each other's). One shared by
+    the workers was slower: the parts of one save then all read it at once."""
+    return tmp_path_factory.mktemp("real-facts")
+
+
+#: each save's vault versions are read in this many parts, one a test (one save's history alone
+#: took two minutes)
+HISTORY_PARTS = 3
+
+
+class _PartOfTheVault:
+    """The vault as ``api.open_vault`` reads it, but only every HISTORY_PARTS-th entry from
+    ``part`` on: the parts together read every version once."""
+
+    def __init__(self, reader, part: int):
+        self._reader, self._part = reader, part
+
+    def entries(self):
+        return [e for n, e in enumerate(self._reader.entries())
+                if n % HISTORY_PARTS == self._part]
+
+    def __getattr__(self, name):
+        return getattr(self._reader, name)
+
+
 @pytest.mark.slow
-def test_every_live_save_and_the_real_vault_read(tmp_path, real_live_copy, real_vault_copy):
+@pytest.mark.parametrize("save,part", real_saves.params(real_saves.live_saves(),
+                                                        tuple(range(HISTORY_PARTS))))
+def test_every_live_save_and_the_real_vault_read(save, part, real_live_folder, real_vault_copy,
+                                                 real_facts_cache, monkeypatch):
     """Copies of the live saves and the vault on this machine: every copy of an asset has a
-    state and a count of earlier states, whatever the saves hold."""
-    index = assets.scan(real_live_copy, cache_dir=tmp_path, vault_root=real_vault_copy)
+    state and a count of earlier states, whatever the saves hold. One test per save and part
+    of its playthrough's versions in the vault, so the workers share them."""
+    from nms_savecraft import saveindex
+    folder, slot = save
+    live = saveindex.read_live([real_live_folder(folder)], cache_dir=real_facts_cache)
+    live = saveindex.Live(tuple(s for s in live.saves if s.place.slot == slot),
+                          tuple(p for p in live.unreadable if p.slot == slot),
+                          tuple(s for s in live.others if s.place.slot == slot))
+    assert not live.unreadable
+    whole = api.open_vault
+    monkeypatch.setattr(api, "open_vault",
+                        lambda *a, **k: _PartOfTheVault(whole(*a, **k), part))
+    index = assets.scan(live=live, cache_dir=real_facts_cache, vault_root=real_vault_copy)
     if not index.copies:
-        pytest.skip("no assets in the live saves on this machine")
+        pytest.skip("no assets in this live save")
+    assert index.vault == assets.VAULT_READ or real_vault_copy is None
     assert all(len(c.state) == 16 for c in index.copies)
     assert all(index.earlier_states(c) >= 0 and index.elsewhere(c) >= 0 for c in index.copies)
 

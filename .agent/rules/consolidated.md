@@ -180,6 +180,13 @@ Credits page); ids that a tracked doc defines (user needs, known issues, `DESIGN
   `tools/hidden_desktop.py`, with a modest number of workers. Name your manual save backups in
   `NMSSAVECRAFT_TEST_PROTECT` before every test run.
 - **Framework:** pytest (`testpaths = ["tests"]`). Run via `uv run pytest`.
+- **Which tests when:** a branch runs the tests its change affects
+  (`tools/affected_tests.py <base>`, which says when that is the full suite) plus focused
+  tests of the change, not the full suite. The full suite runs once on the development branch
+  after each batch of merges. A release runs the full and slow suites on its exact tree and the
+  suite in a fresh clone (`tools/release.py`, RELEASING.md); never skip those gates.
+- **Changelog:** a branch adds a fragment to `changes.d/` (its README); never edit
+  `CHANGELOG.md` or `changelog.TEXT` in a branch. `tools/release.py prep` writes both.
 - **Risk-based focus:** patch re-parse equality, LZ4 compress/decompress round-trips, meta
   size cross-checks, the version-gate refusal, reference/ownership integrity after a
   copy or move, and two-save move atomicity with undo — plus error paths.
@@ -203,7 +210,8 @@ Before saying "done":
   `is_game_running() is None` treated as "warn"?
 - No secrets, personal data or save files added, logged, or committed; runtime stayed
   standard-library + core library only?
-- `uv run pytest` passes and `git status` is clean with the commit made?
+- The affected and focused tests pass (the full suite where `tools/affected_tests.py` says so),
+  and `git status` is clean with the commit made?
 
 ## Documentation
 

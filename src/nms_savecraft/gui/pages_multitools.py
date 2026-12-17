@@ -18,7 +18,7 @@ from nms_save_vault.core import api
 
 from .. import edits, multitools, pictures, present, saveindex, toolrack, upgrades, writer
 from . import actions, dots, itemactions, savelist
-from .gamechoice import GameChoice, both_games, game_for, note_words
+from .gamechoice import GameChoice, PickedGames, both_games, game_for, note_words
 from .scrolling import Scrolled
 from .widgets import bind_context, FlowBar, card_keys, follow_save, popup, px, wrap_to
 
@@ -79,7 +79,7 @@ class MultitoolsPage(ttk.Frame):
         self.saves: list = []
         self.shown = None                       # the save the tiles show
         # the game shown (self.context); of a save with both, the one picked for it, by place
-        self._games: dict = {}
+        self._games = PickedGames(app, "multitools")    # kept for the next start
         self.root: dict | None = None
         self.entries: list = []                 # Multitools, as the save holds them
         self.assets: dict[int, api.Asset] = {}  # the carried tools, by slot
@@ -615,11 +615,15 @@ class MultitoolsPage(ttk.Frame):
 
     def choose(self, slot: int | None) -> None:
         self.selected = slot if slot is not None and 0 <= slot < len(self.entries) else None
+        if self.selected is not None:
+            self.stored = None              # one thing chosen on the page at a time
         self._mark()
         self._states()
 
     def choose_stored(self, at: int | None) -> None:
         self.stored = at if at is not None and ("stored", at) in self.rings else None
+        if self.stored is not None:
+            self.selected = None            # one thing chosen on the page at a time
         self._mark()
         self._states()
 

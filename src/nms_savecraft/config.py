@@ -70,6 +70,9 @@ class Settings:
     # each page's save list: the platforms it leaves out and Sort by name, JSON by page (each
     # page has its own stored state)
     save_lists: str = ""
+    # the game each page showed of each save with a main game and an expedition, JSON
+    # {page: {save: "base" | "expedition"}} (gamechoice.PickedGames)
+    games_shown: str = ""
     # "1": the note that something left a slot's loaded save but stays in its other one
     # was shown (once ever)
     told_other_load: str = ""

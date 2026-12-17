@@ -147,6 +147,30 @@ def fit_body(win, *, settled: bool = False) -> None:
         win.update_idletasks()
 
 
+#: The fewest rows a window's list is cut to.
+LEAST_ROWS = 4
+
+
+def fit_rows(win, tree) -> None:
+    """A window made of a list (``tree``) and little else: the list shows fewer rows, and
+    scrolls, where the window would be taller than the screen's work area. Call it before
+    placing the window."""
+    win.update_idletasks()
+    parent = win.master.winfo_toplevel() if win.master is not None else win
+    _left, top, _right, bottom = widgets.work_area(
+        win, parent.winfo_rootx() + parent.winfo_width() // 2,
+        parent.winfo_rooty() + parent.winfo_height() // 2)
+    over = win.winfo_reqheight() - (bottom - top - widgets.px(win, SCREEN_MARGIN))
+    if over <= 0:
+        return
+    rows, tall = int(tree.cget("height")), tree.winfo_reqheight()
+    tree.configure(height=rows - 1)
+    win.update_idletasks()
+    row = max(1, tall - tree.winfo_reqheight())
+    tree.configure(height=max(LEAST_ROWS, rows - -(-over // row)))
+    win.update_idletasks()
+
+
 def x11_wheel(widget, bind, wheel, sideways=None) -> None:
     """On X11, ``wheel`` (and ``sideways``) also take the wheel's buttons (with Shift), as the
     <MouseWheel> (<Shift-MouseWheel>) event they are bound to elsewhere; ``bind(sequence,

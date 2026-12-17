@@ -19,7 +19,7 @@ from nms_save_vault.core import api
 
 from .. import companions, edits, eggcheck, pictures, present, saveindex, writer
 from . import actions, dots, itemactions, savelist
-from .gamechoice import GameChoice, both_games, game_for, note_words
+from .gamechoice import GameChoice, PickedGames, both_games, game_for, note_words
 from .scrolling import Scrolled
 from .widgets import bind_context, FlowBar, card_keys, follow_save, popup, px, wrap_to
 
@@ -82,7 +82,7 @@ class CompanionsPage(ttk.Frame):
         self.saves: list = []
         self.shown = None
         # the game shown (self.context); of a save with both, the one picked for it, by place
-        self._games: dict = {}
+        self._games = PickedGames(app, "companions")    # kept for the next start
         self.root: dict | None = None
         self.slots: list[companions.Slot] = []
         self.eggs: list[companions.Egg] = []

@@ -2374,7 +2374,8 @@ def save_choices(app, *, leave_out=(), this=None, rows=None, source: bool = Fals
     thing is in), ``this`` said as "(this save)", each with why it cannot be picked ("" when
     it can): another platform, unreadable, or of a game version Savecraft does not change.
     (row, label, why), in the Saves page's order or ``rows``'s (loader SaveRows).
-    ``games``: a save's expedition is offered as a save of its own:
+    ``games``: a save's expedition is offered as a save of its own, and a game it has not
+    is not offered (a save with only an expedition: its expedition alone):
     (row, label, why, game), game "base" or "expedition"; ``leave_out`` then also takes
     (place, game) pairs, leaving out that game only. ``blocked(place, game)``: why else it
     cannot take what goes there ("" when it can)."""
@@ -2387,8 +2388,12 @@ def save_choices(app, *, leave_out=(), this=None, rows=None, source: bool = Fals
         if r.place in leave_out:
             continue
         why = _row_why(r, newest, source)
-        both = games and snap.has_expedition(r.place)
-        for game in (("base", "expedition") if both else ("base",)):
+        # a game the save has not is not listed: of a save with only an expedition (a new
+        # game started on one), its expedition alone
+        has = snap.games_of(r.place) if games else set()
+        both = "expedition" in has
+        for game in (("base", "expedition") if "base" in has else ("expedition",)) if both \
+                else ("base",):
             if games and (r.place, game) in leave_out:
                 continue
             # with its game release
@@ -2743,13 +2748,13 @@ def traits_dialog(app, now: dict[str, float], normal: tuple[float, float] | None
                   ) -> dict[str, float] | None:
     """A small window with a companion's traits, and its size when ``now`` has one
     (edits.SIZE); the ones changed, or None (Cancel, Esc)."""
+    from .scrolling import fit_body, window_body
     win = tk.Toplevel(app)
     win.title(messagebox.window_title("Traits"))
     win.configure(background=app.p["bg"])
     win.transient(app)
-    frm = ttk.Frame(win, padding=14)
-    frm.pack(fill="both", expand=True)
-    messagebox.window_heading(win, app, "Traits", frm)
+    frm, foot = window_body(win, app)   # it scrolls on a screen too low for it
+    messagebox.window_heading(win, app, "Traits", win.view)
     ttk.Label(frm, text="Each trait from -1 to 1.", style="Muted.TLabel").grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
     values = {}
@@ -2791,11 +2796,10 @@ def traits_dialog(app, now: dict[str, float], normal: tuple[float, float] | None
         picked["wanted"] = wanted
         win.destroy()
 
-    buttons = ttk.Frame(frm)
-    buttons.grid(row=row + 1, column=0, columnspan=2, sticky="e", pady=(10, 0))
-    ttk.Button(buttons, text="Change", style="Accent.TButton", command=apply).pack(side="right")
-    ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="right", padx=6)
+    ttk.Button(foot, text="Change", style="Accent.TButton", command=apply).pack(side="right")
+    ttk.Button(foot, text="Cancel", command=win.destroy).pack(side="right", padx=6)
     closes_on_escape(win)           # as Cancel, before a click in it
+    fit_body(win)
     centre_over(win, app)
     win.grab_set()
     win.wait_window()

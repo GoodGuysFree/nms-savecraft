@@ -13,7 +13,7 @@ from nms_savecraft import toolrack
 from nms_savecraft.gui import actions, pages_multitools
 
 from .test_copies import empty_tool, tool
-from .test_gui import close, open_app, pump
+from .test_gui import close, fire, open_app, pump
 from .test_play_unlocks import data_root
 
 
@@ -122,11 +122,69 @@ def test_take_out_and_delete_need_a_stored_tool_chosen(window, monkeypatch):
 
 def test_while_the_game_runs_nothing_changes(window, monkeypatch):
     page = _page(window)
-    page.choose_stored(0)
+    store = next(b for b in page.bar_buttons if b.cget("text") == pages_multitools.STORE)
     page.choose(2)
+    assert store.instate(["!disabled"])
+    page.choose_stored(0)
     assert page.rack_buttons[pages_multitools.TAKE_OUT].instate(["!disabled"])
     monkeypatch.setattr(type(window), "read_only", property(lambda _s: True), raising=False)
     page.on_read_only()
     assert page.rack_buttons[pages_multitools.TAKE_OUT].instate(["disabled"])
-    store = next(b for b in page.bar_buttons if b.cget("text") == pages_multitools.STORE)
+    page.choose(2)
     assert store.instate(["disabled"])
+
+
+def _click(widget):
+    """A left click on ``widget``, through the window, as the mouse gives it."""
+    widget.event_generate("<Button-1>", x=4, y=4)
+    widget.event_generate("<ButtonRelease-1>", x=4, y=4)
+    widget.update()
+
+
+def _boxed(page) -> list:
+    """The tiles boxed in the accent colour: what shows as chosen."""
+    accent = page.app.p["accent"]
+    return sorted(k for k, ring in page.rings.items()
+                  if ring.cget("highlightbackground") == accent)
+
+
+def _frame(page, key):
+    return page.rings[key].winfo_children()[0]
+
+
+def test_choosing_a_stored_tool_lets_the_carried_tool_chosen_go(window):
+    """One thing chosen on the page at a time: a tool in the rack chosen after a carried one,
+    only it is boxed and the bar's buttons grey."""
+    page = _page(window)
+    store = next(b for b in page.bar_buttons if b.cget("text") == pages_multitools.STORE)
+    _click(_frame(page, ("tool", 2)))
+    assert _boxed(page) == [("tool", 2)] and store.instate(["!disabled"])
+    _click(_frame(page, ("stored", 1)))
+    assert _boxed(page) == [("stored", 1)]
+    assert page.selected is None and page.stored == 1
+    assert store.instate(["disabled"]) and page.what.cget("text") == ""
+    assert page.rack_buttons[pages_multitools.TAKE_OUT].instate(["!disabled"])
+
+
+def test_choosing_a_carried_tool_lets_the_stored_tool_chosen_go(window):
+    page = _page(window)
+    _click(_frame(page, ("stored", 0)))
+    assert _boxed(page) == [("stored", 0)]
+    _click(_frame(page, ("tool", 0)))
+    assert _boxed(page) == [("tool", 0)]
+    assert page.stored is None and page.selected == 0
+    assert page.rack_buttons[pages_multitools.TAKE_OUT].instate(["disabled"])
+    with testing.game_closed():
+        page._bar(pages_multitools.STORE)
+    assert window.held.changes[0].what == "store the multi-tool 'Blaster' in the rack"
+
+
+def test_the_keyboard_choosing_a_tool_lets_the_other_go(window):
+    page = _page(window)
+    _click(_frame(page, ("tool", 1)))
+    fire(page.rings[("stored", 1)], "<space>")
+    page.update()
+    assert _boxed(page) == [("stored", 1)] and page.selected is None
+    fire(page.rings[("tool", 2)], "<space>")
+    page.update()
+    assert _boxed(page) == [("tool", 2)] and page.stored is None

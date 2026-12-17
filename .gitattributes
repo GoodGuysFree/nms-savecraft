@@ -1,0 +1,2 @@
+# cmd.exe reads batch files with CRLF line ends: a checkout with LF ones misjumps on goto/call.
+*.bat text eol=crlf

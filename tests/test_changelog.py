@@ -13,7 +13,7 @@ from nms_savecraft import __version__, changelog, config, whatsnew
 
 
 def _released_part() -> str:
-    """CHANGELOG.md from its first version heading on: the releases, without Unreleased."""
+    """CHANGELOG.md from its first version heading on: the releases."""
     text = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
     start = re.search(r"^## \d", text, re.MULTILINE)
     assert start, "CHANGELOG.md has no release"
@@ -21,7 +21,7 @@ def _released_part() -> str:
 
 
 def test_the_app_s_copy_is_the_changelog_word_for_word():
-    """Every kit carries the text as code (RELEASING.md, step 4.8)."""
+    """Every kit carries the text as code (RELEASING.md, step 5)."""
     assert changelog.TEXT.strip() == _released_part().strip()
 
 
@@ -38,15 +38,38 @@ def test_every_release_has_short_highlights():
             assert item.detail, item.text
 
 
-def test_the_unreleased_part_is_short_too():
-    """What the next release will say, kept to the same rule before it is released."""
+def fragment_problems(text: str) -> list[str]:
+    """What is wrong with one changes.d fragment: tools/release.py's check, which prep runs."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "release", Path(__file__).resolve().parents[1] / "tools" / "release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.fragment_problems(text)
+
+
+def test_every_change_fragment_is_short_with_its_detail():
+    """What the next release will say, one fragment a change (changes.d), kept to the same
+    rule before it is released."""
+    folder = Path(__file__).resolve().parents[1] / "changes.d"
+    for path in sorted(folder.glob("*.md")):
+        if path.name != "README.md":
+            assert fragment_problems(path.read_text(encoding="utf-8")) == [], path.name
+
+
+def test_no_unreleased_part_in_the_changelog():
+    """A branch's change goes into a fragment in changes.d; tools/release.py prep writes the
+    release's part of CHANGELOG.md from them (no edits of a shared Unreleased part to clash)."""
     text = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
-    if "## Unreleased" not in text:
-        return
-    part = text.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
-    (release,) = changelog.releases("## next - soon\n" + part)
-    assert 1 <= len(release.highlights) <= 7
-    assert all(len(f"- {h.text}") <= 60 and h.detail for h in release.highlights)
+    assert "## Unreleased" not in text
+
+
+def test_a_fragment_is_checked():
+    assert fragment_problems("- New thing.\n  - It does this.\n") == []
+    assert fragment_problems("- New thing.\n") == ["no detail under: New thing."]
+    assert fragment_problems("- A.\n  x\n- B.\n  y\n") == ["2 highlights (one a fragment)"]
+    assert "longer than 60" in fragment_problems("- " + "x" * 59 + "\n  d\n")[0]
+    assert "neither a highlight" in fragment_problems("- A.\n  d\nstray words\n")[0]
 
 
 SAMPLE = """\

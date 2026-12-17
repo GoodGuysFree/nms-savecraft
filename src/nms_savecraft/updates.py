@@ -11,6 +11,10 @@ When the user does ask for it, the flow is:
     fetch_latest -> download the release zip -> unpack to a temp folder -> verify it
     -> write a small updater script -> launch it detached and exit
 
+When the releases carry update kits (``smallupdate``), only what changed is downloaded and the
+new version is put together from that and the installed files; the rest is the same, and the
+whole zip stays the way back whenever the kits cannot be used.
+
 The hand-off is not optional. A running app holds its own launcher and its runtime DLLs
 open, so it cannot overwrite itself; something outside the process has to wait for it to
 exit and then swap the files. That is all the updater script does.
@@ -20,19 +24,23 @@ no ``_runtime`` layout to replace, and :func:`portable_root` returns ``None``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from dataclasses import dataclass
+import zlib
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -63,9 +71,9 @@ _VERSION_LINE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILI
 
 #: The install folder is a folder, not a file: this is its launcher and the folder the
 #: release zip wraps everything in.
-LAUNCHER = "NMSSavecraft.exe"
+LAUNCHER = "NMSSavecraft.exe" if os.name == "nt" else "NMSSavecraft"
 APP_FOLDER = "NMSSavecraft"
-#: Exported by ``packaging/sitecustomize.py``; the install directory of the packaged app.
+#: Exported by ``packaging/sitecustomize.py`` (Windows) or the launcher; the install directory of the packaged app.
 ROOT_ENV = "NMSSAVECRAFT_PORTABLE_ROOT"
 #: Temp folders and scripts left by an update, cleaned up on the next start.
 TEMP_PREFIX = "nmssavecraft-update-"
@@ -96,10 +104,20 @@ class Release:
     asset_url: str = ""
     asset_name: str = ""
     asset_size: int = 0
+    #: The SHA-256 GitHub gives for it, or blank.
+    asset_sha256: str = ""
+    #: The update kits (``smallupdate.Kit``) that lead here from this version, in order; none
+    #: when only the whole zip does.
+    kits: tuple = ()
 
     @property
     def has_asset(self) -> bool:
         return bool(self.asset_url)
+
+    @property
+    def download_size(self) -> int:
+        """What installing it downloads: the kits when there are any, else the zip."""
+        return sum(kit.size for kit in self.kits) or self.asset_size
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -155,14 +173,28 @@ class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _pick_asset(payload: dict) -> tuple[str, str, int]:
-    """The installer zip attached to a release: ``(url, name, size)``, or blanks."""
+def platform_key() -> str:
+    """The kit this computer updates itself with, as the release files name it; blank where
+    there is no updater (macOS: nobody has tried the kit on a Mac yet)."""
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "linux" and platform.machine() in ("x86_64", "AMD64"):
+        return "linux-x86_64"
+    return ""
+
+
+def _pick_asset(payload: dict) -> tuple[str, str, int, str]:
+    """The kit attached to a release for this computer: ``(url, name, size, sha256)``, or
+    blanks. The zip is the Windows one, the release's first."""
+    ending = "-linux-x86_64.tar.gz" if platform_key() == "linux-x86_64" else ".zip"
     for asset in payload.get("assets") or ():
         name = asset.get("name") or ""
         url = asset.get("browser_download_url") or ""
-        if name.lower().endswith(".zip") and is_trusted_url(url):
-            return url, name, int(asset.get("size") or 0)
-    return "", "", 0
+        if name.lower().endswith(ending) and is_trusted_url(url):
+            digest = str(asset.get("digest") or "")
+            return (url, name, int(asset.get("size") or 0),
+                    digest[7:].lower() if digest.startswith("sha256:") else "")
+    return "", "", 0, ""
 
 
 def _get_json(url: str, timeout: int):
@@ -195,7 +227,7 @@ def fetch_latest(url: str = API_LATEST, timeout: int = TIMEOUT_SECONDS) -> Relea
             raise TypeError("a version tag that is not text")
         if not tag:
             raise UpdateCheckError("GitHub returned a release with no version tag")
-        asset_url, asset_name, asset_size = _pick_asset(payload)
+        asset_url, asset_name, asset_size, asset_sha256 = _pick_asset(payload)
         return Release(
             version=tag.lstrip("vV"),
             page_url=str(payload.get("html_url") or RELEASES_PAGE),
@@ -203,6 +235,7 @@ def fetch_latest(url: str = API_LATEST, timeout: int = TIMEOUT_SECONDS) -> Relea
             asset_url=asset_url,
             asset_name=asset_name,
             asset_size=asset_size,
+            asset_sha256=asset_sha256,
         )
     except (AttributeError, TypeError, ValueError) as exc:
         raise UpdateCheckError(f"unexpected response from GitHub: {exc}") from exc
@@ -211,7 +244,22 @@ def fetch_latest(url: str = API_LATEST, timeout: int = TIMEOUT_SECONDS) -> Relea
 def check(current: str = __version__, url: str = API_LATEST) -> Release | None:
     """The newer release, or ``None`` if this build is already current."""
     latest = fetch_latest(url)
-    return latest if is_newer(latest.version, current) else None
+    if not is_newer(latest.version, current):
+        return None
+    return replace(latest, kits=find_kits(latest, current)) if can_install(latest)[0] else latest
+
+
+def find_kits(release: Release, current: str = __version__, url: str = API_RELEASES,
+              timeout: int = TIMEOUT_SECONDS) -> tuple:
+    """The update kits from ``current`` to ``release``; none when there are none to use, or
+    GitHub's list of releases cannot be read: the whole zip is there for that."""
+    from . import smallupdate
+    if not smallupdate.close_enough(current, release.version):
+        return ()
+    try:
+        return smallupdate.plan(_get_json(url, timeout), current, release.version)
+    except (UpdateCheckError, AttributeError, KeyError, TypeError, ValueError):
+        return ()
 
 
 # --- the release notes between two versions -----------------------------------
@@ -282,15 +330,20 @@ def portable_root(env_value: str | None = None) -> Path | None:
 
 def can_install(release: Release | None = None) -> tuple[bool, str]:
     """Whether an update can be installed in place, and why not when it cannot."""
-    if os.name != "nt":
-        return False, "In-place updating is only implemented for the Windows app."
-    if portable_root() is None:
+    if not platform_key():
+        return False, "Savecraft cannot update itself on this system yet."
+    root = portable_root()
+    if root is None:
         return False, (
             "This copy is running from a source checkout, not the packaged app, so there "
             "is nothing for the updater to replace. Update it with git instead."
         )
     if release is not None and not release.has_asset:
-        return False, "That release has no downloadable zip attached to it."
+        return False, "That release has no download for this system attached to it."
+    if os.name != "nt":
+        from . import posixswap
+        if why := posixswap.blocked(root):
+            return False, why
     return True, ""
 
 
@@ -355,6 +408,25 @@ def unpack(zip_path: Path, dest: Path) -> Path:
             f"the download does not look like a NMS Savecraft release "
             f"(no {APP_FOLDER}\\{LAUNCHER} inside it)"
         )
+    return app_dir
+
+
+def unpack_tar(tar_path: Path, dest: Path) -> Path:
+    """Extract a Linux kit into ``dest`` and return the app folder inside it. Python's "data"
+    filter refuses what would write, or link, outside the folder."""
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    app_dir = dest / APP_FOLDER
+    try:
+        with tarfile.open(tar_path, "r:gz") as archive:
+            archive.extractall(dest, filter="data")
+        tops = list(dest.iterdir())
+        if len(tops) == 1 and (tops[0] / LAUNCHER).is_file():
+            tops[0].rename(app_dir)     # NMSSavecraft-<version> in the archive
+    except (tarfile.TarError, EOFError, zlib.error, OSError) as exc:
+        raise UpdateInstallError(f"the downloaded file could not be unpacked: {exc}") from exc
+    if not (app_dir / LAUNCHER).is_file():
+        raise UpdateInstallError("the download does not look like a NMS Savecraft release")
     return app_dir
 
 
@@ -644,6 +716,7 @@ exit /b
 :keep
 if exist "%WORK%\unpacked" rmdir /s /q "%WORK%\unpacked"
 if exist "%WORK%\release.zip" del /f /q "%WORK%\release.zip"
+del /f /q "%WORK%\*.update" >nul 2>&1
 exit /b
 
 :running
@@ -770,7 +843,9 @@ def prepare(
     if install_dir is None:
         raise UpdateInstallError(can_install(release)[1])
     if not release.has_asset:
-        raise UpdateInstallError("that release has no downloadable zip attached to it")
+        raise UpdateInstallError("that release has no download for this system attached to it")
+    if os.name != "nt":
+        return _prepare_posix(release, install_dir, progress)
 
     pid = os.getpid() if pid is None else pid
     work = Path(workdir) if workdir else Path(tempfile.gettempdir()) / f"{TEMP_PREFIX}{pid}"
@@ -778,8 +853,10 @@ def prepare(
         shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
 
-    zip_path = download(release.asset_url, work / "release.zip", progress=progress)
-    app_dir = unpack(zip_path, work / "unpacked")
+    app_dir = _from_kits(release, install_dir, work, progress)
+    if app_dir is None:
+        zip_path = download(release.asset_url, work / "release.zip", progress=progress)
+        app_dir = unpack(zip_path, work / "unpacked")
 
     found = staged_version(app_dir)
     if found and not _same_version(found, release.version):
@@ -800,6 +877,73 @@ def prepare(
         install_dir=install_dir,
         log=log,
     )
+
+
+def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdate:
+    """``prepare`` on Linux: in the install folder's ``.update`` (posixswap.py)."""
+    from . import posixswap
+    work = install_dir / posixswap.WORK
+    try:
+        if not posixswap.alone(install_dir):
+            raise UpdateInstallError("another NMS Savecraft window is open from the same folder: "
+                                     "close it first")
+        posixswap.begin(install_dir)
+        app_dir = _from_kits(release, install_dir, work, progress)
+        if app_dir is None:
+            path = download(release.asset_url, work / "release.tar.gz", progress=progress)
+            with path.open("rb") as fh:
+                digest = hashlib.file_digest(fh, "sha256").hexdigest()
+            # nothing in the kit is signed: GitHub's own SHA-256 is what it is checked against
+            if digest != release.asset_sha256:
+                raise UpdateInstallError("the download is not the file GitHub has. Nothing was "
+                                         "installed.")
+            app_dir = unpack_tar(path, work / "unpacked")
+            path.unlink()
+        found = staged_version(app_dir)
+        if not _same_version(found, release.version):
+            raise UpdateInstallError(f"the download says it is version {found or '?'}, but "
+                                     f"{release.version} was expected. Nothing was installed.")
+        if why := posixswap.try_out(app_dir):
+            raise UpdateInstallError(f"the new version does not start on this computer ({why}). "
+                                     "Nothing was installed.")
+        return StagedUpdate(found, posixswap.write_script(work), app_dir, install_dir,
+                            work / "log")
+    except OSError as exc:
+        shutil.rmtree(work, ignore_errors=True)
+        raise UpdateInstallError(f"the update could not be prepared: {exc}") from exc
+    except UpdateInstallError:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+
+def at_start() -> str:
+    """On Linux: share the install folder's lock from now on, and what the last update had to
+    say, if it failed ("" otherwise, and always on Windows, whose script says it itself)."""
+    root = portable_root()
+    if os.name == "nt" or not platform_key() or root is None:
+        return ""
+    from . import posixswap
+    try:
+        posixswap.alone(root)
+    except OSError:
+        pass
+    return posixswap.take_result(root)
+
+
+def _from_kits(release: Release, install_dir: Path, work: Path, progress) -> Path | None:
+    """The new version put together from the update kits and the installed files, or ``None``
+    when there are no kits or they did not do: then the whole zip is downloaded."""
+    if not release.kits:
+        return None
+    from . import smallupdate
+    try:
+        app_dir = smallupdate.build(release.kits, install_dir, work, progress)
+        if _same_version(staged_version(app_dir), release.version):
+            return app_dir
+    except Exception:  # noqa: BLE001 - whatever it is, the whole zip does not depend on it
+        pass
+    shutil.rmtree(work / "unpacked", ignore_errors=True)
+    return None
 
 
 def _same_version(a: str, b: str) -> bool:
@@ -825,6 +969,13 @@ def launch(staged: StagedUpdate) -> None:
     # A hidden console, not none (as NMS Save Vault does): started with no
     # console (DETACHED_PROCESS), every console program the script runs (the ping it waits
     # with, xcopy) opened a visible window of its own.
+    if os.name != "nt":
+        from . import posixswap
+        try:
+            posixswap.launch(staged.script, staged.app_dir, staged.install_dir, LAUNCHER)
+        except OSError as exc:
+            raise UpdateInstallError(f"could not start the updater: {exc}") from exc
+        return
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
     )
@@ -851,6 +1002,10 @@ def clean_temp(pid: int | None = None, keep_logs_for: float = LOG_RETENTION_SECO
     Failures are ignored on purpose -- this is tidying, and a file still in use is simply
     cleaned up on a later run.
     """
+    root = portable_root()
+    if os.name != "nt" and platform_key() and root is not None:
+        from . import posixswap
+        posixswap.clean(root)
     mine = os.getpid() if pid is None else pid
     try:
         entries = list(Path(tempfile.gettempdir()).glob(f"{TEMP_PREFIX}*"))

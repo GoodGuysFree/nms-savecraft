@@ -185,7 +185,7 @@ def test_settings_from_before_have_not_been_asked_yet(tmp_path, monkeypatch):
 
 def test_the_check_asks_savecrafts_own_releases():
     assert updates.API_LATEST == "https://api.github.com/repos/GoodGuysFree/nms-savecraft/releases/latest"
-    assert updates.LAUNCHER == "NMSSavecraft.exe" and updates.APP_FOLDER == "NMSSavecraft"
+    assert updates.LAUNCHER.removesuffix(".exe") == "NMSSavecraft" and updates.APP_FOLDER == "NMSSavecraft"
 
 
 # --- the release notes (What's new on the bar) --------------------------------

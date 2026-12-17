@@ -147,7 +147,8 @@ def test_the_ship_slots_page_lists_the_draft_beside_designs_no_ship_uses(window)
     # its big heading 'DRAFT'
     assert "DRAFT" in side and "corvette workshop" in side
     assert "173 parts, for slot 3: The Hammer of the Deep" in side
-    assert "counts toward the limit; finish or cancel it at the corvette workshop" in side
+    assert "an unfinished build at the corvette workshop, not a ship" in side
+    assert "Clear draft... removes it here" in side
     assert len(page.rows) == 2                  # the designs no ship uses: the draft is none
 
 

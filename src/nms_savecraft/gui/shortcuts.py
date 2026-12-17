@@ -118,6 +118,7 @@ def show(app) -> tk.Toplevel:
     """The window of every shortcut: a list of keys and what they do, by where they work, its
     words selectable and copied as any list's (Ctrl+Shift+C). One at a time."""
     from . import messagebox
+    from .scrolling import fit_rows
     from .widgets import centre_over, closes_on_escape, key_words, scrolled_tree
     old = getattr(app, "_keys_win", None)
     try:
@@ -155,6 +156,7 @@ def show(app) -> tk.Toplevel:
     close.pack(side="right")
     win.bind("<Return>", lambda e: win.destroy())
     closes_on_escape(win)
+    fit_rows(win, tree)
     centre_over(win, app)
     tree.focus_set()
     return win

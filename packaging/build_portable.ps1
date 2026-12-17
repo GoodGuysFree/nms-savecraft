@@ -8,6 +8,7 @@ the Python Software Foundation; the app is dispatched from _runtime\sitecustomiz
 
     NMSSavecraft.exe          the window (no console)
     NMSSavecraft-console.exe  the same window, with a console that shows its log
+    install.bat               optional: installs a copy, with shortcuts (uninstall.bat undoes it)
 
 The NMS Save Vault core comes from the core wheel that Vault's packaging\build_core.py makes
 (reproducible: the same commit gives the same bytes). By default it is built from the Vault
@@ -216,6 +217,8 @@ Copy-Item (Join-Path $root "docs\using.md") (Join-Path $OutDir "HOW-TO-USE.md")
 Copy-Item (Join-Path $root "CHANGELOG.md") (Join-Path $OutDir "CHANGELOG.md")
 Copy-Item (Join-Path $root "NMSSavecraft.ico") (Join-Path $OutDir "NMSSavecraft.ico")
 Copy-Item (Join-Path $pkgDir "README-windows.txt") (Join-Path $OutDir "README.txt")
+# optional: copy the folder to %LOCALAPPDATA%\Programs\NMSSavecraft with shortcuts, and undo it
+foreach ($f in @("install.bat", "uninstall.bat")) { Copy-Item (Join-Path $pkgDir $f) (Join-Path $OutDir $f) }
 
 Copy-Item (Join-Path $emb "$tag.zip") $runtime
 Get-ChildItem (Join-Path $emb "*") -Include *.pyd |

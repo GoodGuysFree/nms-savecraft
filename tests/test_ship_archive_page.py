@@ -13,7 +13,7 @@ from nms_savecraft import shiparchive
 from nms_savecraft.gui import actions, itemactions
 
 from .test_corvettes import CORVETTE, MINE, base, empty_ship, save, ship
-from .test_gui import close, open_app, pump
+from .test_gui import close, fire, open_app, pump
 from .test_play_unlocks import data_root
 from .test_shipslots import FIGHTER, T1
 
@@ -209,12 +209,117 @@ def test_a_corvette_that_can_t_be_parked_says_why(window, monkeypatch):
     assert not window.held
 
 
-def test_choosing_an_archived_ship_keeps_the_slot_chosen(window):
+def _click(widget):
+    """A left click on ``widget``, through the window, as the mouse gives it."""
+    widget.event_generate("<Button-1>", x=4, y=4)
+    widget.event_generate("<ButtonRelease-1>", x=4, y=4)
+    widget.update()
+
+
+def _boxed(page, rings) -> list:
+    """The keys of ``rings`` boxed in the accent colour: what shows as chosen."""
+    accent = page.app.p["accent"]
+    return [k for k, ring in rings.items() if ring.cget("highlightbackground") == accent]
+
+
+def test_choosing_an_archived_ship_lets_the_slot_chosen_go(window):
+    """One thing chosen on the page at a time: a ship in the archive chosen after a slot, only
+    it is boxed, the slot's buttons grey, and Restore goes into the lowest empty slot."""
     page = _page(window)
-    page.select(6)
-    page._press(__import__("types").SimpleNamespace(x_root=0, y_root=0), ("archived", 1))
-    assert page.archived == 1 and page.selected == 6
+    _click(page.cards[6])
+    assert _boxed(page, page.rings) == [6] and page.selected == 6
+    _click(page.archive_cards[1])
+    assert _boxed(page, page.rings) == [] and _boxed(page, page.archive_rings) == [1]
+    assert page.selected is None and page.archived == 1
+    assert page.what.cget("text") == ""                 # the slot's bar says no slot
+    assert page.buttons["copy"].instate(["disabled"])
+    assert page.buttons["restore"].instate(["!disabled"])
     with testing.game_closed():
-        _actions(page)["Restore to a slot"].command()
+        page.buttons["restore"].invoke()
     assert window.held.changes[0].what == \
-        "take 'Second' out of the Starship Archive into slot 7"
+        "take 'Second' out of the Starship Archive into slot 4"
+
+
+def test_choosing_a_slot_lets_the_archived_ship_chosen_go(window):
+    page = _page(window)
+    _click(page.archive_cards[0])
+    assert _boxed(page, page.archive_rings) == [0]
+    _click(page.cards[2])
+    assert _boxed(page, page.archive_rings) == [] and _boxed(page, page.rings) == [2]
+    assert page.archived is None and page.selected == 2
+    assert page.buttons["restore"].instate(["disabled"])
+    assert page.buttons["copy"].instate(["!disabled"])
+
+
+def test_the_keyboard_choosing_a_slot_lets_the_archived_ship_chosen_go(window):
+    page = _page(window)
+    _click(page.archive_cards[1])
+    fire(page.rings[0], "<space>")
+    page.update()
+    assert _boxed(page, page.archive_rings) == [] and _boxed(page, page.rings) == [0]
+    assert page.archived is None and page.selected == 0
+
+
+# --- the archived ships from the keyboard, as the stored multi-tools ---------------------------
+
+def test_tab_reaches_the_archived_ships_after_the_slots(window):
+    page = _page(window)
+    window.deiconify()                  # Tab goes only to what is on the screen
+    window.update()
+    last = page.rings[max(page.rings)]
+    first = page.archive_rings[0]
+    assert str(first.cget("takefocus")) == "1"
+    assert str(last.tk_focusNext()) == str(first)
+    assert str(first.tk_focusNext()) == str(page.archive_rings[1])
+
+
+def test_the_arrows_move_between_the_archived_ships(window):
+    page = _page(window)
+    window.deiconify()                  # the keyboard goes only to a window on the screen
+    window.update()
+    first, second = page.archive_rings[0], page.archive_rings[1]
+    assert fire(first, "<Right>") == "break"
+    assert str(window.tk.call("focus", "-lastfor", window)) == str(second)
+    fire(second, "<Left>")
+    assert str(window.tk.call("focus", "-lastfor", window)) == str(first)
+    fire(page.rings[8], "<Down>")       # down from the slots' last row into the archive
+    assert str(window.tk.call("focus", "-lastfor", window)) == str(first)
+
+
+def test_space_chooses_an_archived_ship_and_lets_the_slot_chosen_go(window):
+    page = _page(window)
+    fire(page.rings[6], "<space>")
+    assert page.selected == 6
+    ring = page.archive_rings[1]
+    fire(ring, "<space>")
+    page.update()
+    assert page.archived == 1 and page.selected is None
+    assert _boxed(page, page.rings) == [] and _boxed(page, page.archive_rings) == [1]
+    assert page.buttons["restore"].instate(["!disabled"])
+    # where the keyboard is shows: its box in the accent colour, which reads on the page
+    from nms_savecraft.gui import theme
+    assert str(ring.cget("highlightcolor")) == page.app.p["accent"]
+    assert int(str(ring.cget("highlightthickness"))) >= 1
+    for look in ("light", "dark"):
+        p = theme.PALETTES[look]
+        assert theme.contrast(p["accent"], p["bg"]) >= 3
+    fire(page.archive_rings[0], "<FocusIn>")             # Tab onto it chooses it too
+    assert page.archived == 0
+    fire(page.archive_rings[1], "<Return>")
+    assert page.archived == 1
+
+
+def test_the_menu_key_opens_the_archived_ship_s_menu(window, monkeypatch):
+    page = _page(window)
+    shown = []
+    monkeypatch.setattr(page, "_popup", lambda event, groups: shown.append(
+        [a.text for g in groups for a in g]))
+    ring = page.archive_rings[1]
+    for press in ("<Shift-F10>", "<App>"):
+        shown.clear()
+        fire(ring, press)
+        fire(ring, {"<Shift-F10>": "<KeyRelease-F10>", "<App>": "<KeyRelease-App>"}[press])
+        window.after(30)
+        window.update()
+        assert page.archived == 1
+        assert shown and "Restore to a slot" in shown[0]

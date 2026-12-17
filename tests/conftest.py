@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -187,34 +188,152 @@ def newest_build(data_root) -> str:
 
 
 @pytest.fixture(scope="session")
-def real_live_copy(tmp_path_factory) -> list[Path]:
-    """Copies of this machine's live save folders, for the slow real-data tests: they read the
-    copies, never the originals, and check nothing that depends on how many saves the owner
-    has. Skips on a machine with none (a fresh clone's)."""
+def real_live_folder(tmp_path_factory):
+    """``copy(n)``: a copy of this machine's n-th live save folder (``api.live_save_dirs()``
+    order), made the first time a test of this process asks for it. The slow real-data tests
+    read the copies, never the originals; each xdist worker has its own."""
     from nms_save_vault.core import api
     folders = [Path(f) for f in api.live_save_dirs()]
-    if not folders:
-        pytest.skip("no live saves on this machine")
     dest = tmp_path_factory.mktemp("real-live")
-    out = []
-    for n, folder in enumerate(folders):
-        target = dest / str(n) / folder.name       # the name holds the platform account
-        shutil.copytree(folder, target)
-        out.append(target)
-    return out
+    made: dict[int, Path] = {}
+
+    def copy(n: int) -> Path:
+        if n not in made:
+            folder = folders[n]
+            target = dest / str(n) / folder.name   # the name holds the platform account
+            shutil.copytree(folder, target)
+            made[n] = target
+        return made[n]
+    copy.count = len(folders)
+    return copy
 
 
 @pytest.fixture(scope="session")
-def real_vault_copy(tmp_path_factory) -> Path | None:
-    """A copy of this machine's vault, or None where there is none."""
+def real_live_root(real_live_folder):
+    """``root((n, slot))``: the parsed newest save of a slot of the n-th live folder's copy,
+    read once per process (the tests never change it: every edit is applied to a dump), with
+    its game version."""
+    from nms_save_vault.core import api
+    read: dict[tuple[int, int], tuple[dict, int]] = {}
+
+    def root(save: tuple[int, int]) -> tuple[dict, int]:
+        if save not in read:
+            member = api.scan_save_dir(real_live_folder(save[0])).slots[save[1]].newest
+            read[save] = (api.read_member(member).root, member.info.base_version)
+        return read[save]
+    return root
+
+
+@pytest.fixture(scope="session")
+def real_live_copy(real_live_folder) -> list[Path]:
+    """Copies of this machine's live save folders, for the slow real-data tests: they read the
+    copies, never the originals, and check nothing that depends on how many saves the owner
+    has. Skips on a machine with none (a fresh clone's)."""
+    if not real_live_folder.count:
+        pytest.skip("no live saves on this machine")
+    return [real_live_folder(n) for n in range(real_live_folder.count)]
+
+
+def _run_root(tmp_path_factory) -> Path:
+    """The run's own base temp folder, which every xdist worker's lies in."""
+    base = tmp_path_factory.getbasetemp()
+    return base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+
+
+_MAKING: dict[str, threading.Thread] = {}
+
+
+def _begin_shared(tmp_path_factory, name: str, make) -> None:
+    """Start making a folder shared by every xdist worker of the run, in the background, unless
+    another process of the run has started it: the first to ask makes it."""
+    root = _run_root(tmp_path_factory)
+    try:
+        (root / f"{name}.lock").mkdir()
+    except FileExistsError:
+        return
+    done = root / f"{name}.done"
+
+    def work():
+        try:
+            make(root / name)
+        except BaseException as exc:            # said to every waiting test, which skips
+            done.write_text(f"failed: {type(exc).__name__}: {exc}", encoding="utf-8")
+            raise
+        done.write_text("ok", encoding="utf-8")
+    _MAKING[name] = thread = threading.Thread(target=work, name=f"make {name}", daemon=True)
+    thread.start()
+
+
+def _shared_dir(tmp_path_factory, name: str, make, *, minutes: float = 30) -> Path:
+    """The folder ``_begin_shared`` makes (started here when nobody has), once it is made."""
+    import time
+    _begin_shared(tmp_path_factory, name, make)
+    root = _run_root(tmp_path_factory)
+    done = root / f"{name}.done"
+    deadline = time.monotonic() + minutes * 60
+    while not done.exists():
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"{name} was not made in {minutes} minutes")
+        time.sleep(0.5)
+    if name in _MAKING:
+        _MAKING[name].join()
+    said = done.read_text(encoding="utf-8")
+    if said != "ok":
+        pytest.skip(f"{name} could not be made: {said}")
+    return root / name
+
+
+def _real_vault() -> Path | None:
+    """This machine's vault, or None where there is none."""
     from nms_save_vault.core import api
     try:
         root = Path(api.vault_dir())
     except (OSError, ValueError, api.StoreUnavailable):
         return None
-    if not root.is_dir():
+    return root if root.is_dir() else None
+
+
+def _make_vault_copy(root: Path):
+    return lambda target: _copy_vault(root, target / root.name)
+
+
+@pytest.fixture(scope="session")
+def real_vault_copy(tmp_path_factory) -> Path | None:
+    """A copy of this machine's vault, or None where there is none. One copy for the whole run,
+    shared by the xdist workers (it is large; the tests only read it), started as soon as the
+    run's tests are known (pytest_collection_finish)."""
+    root = _real_vault()
+    if root is None:
         return None
-    dest = tmp_path_factory.mktemp("real-vault") / root.name
+    return _shared_dir(tmp_path_factory, "real-vault", _make_vault_copy(root)) / root.name
+
+
+def _uses_the_vault(item) -> bool:
+    return "real_vault_copy" in getattr(item, "fixturenames", ())
+
+
+def pytest_collection_modifyitems(config, items):
+    """The tests that read the vault's copy go last, so the workers run the others while it
+    is made; of the slow real-data tests, the longest first (the larger the save, the longer),
+    so the run does not end waiting for one of them."""
+    from . import real_saves
+
+    def cost(item) -> float:
+        if item.get_closest_marker("slow") is None:
+            return 0
+        save = getattr(getattr(item, "callspec", None), "params", {}).get("save")
+        return -real_saves.size(save) if save is not None else -float("inf")
+    items.sort(key=lambda item: (_uses_the_vault(item), cost(item)))
+
+
+def pytest_collection_finish(session):
+    if any(_uses_the_vault(item) for item in session.items):
+        root = _real_vault()
+        if root is not None:
+            _begin_shared(session.config._tmp_path_factory, "real-vault", _make_vault_copy(root))
+
+
+def _copy_vault(root: Path, dest: Path) -> None:
     shutil.copytree(root, dest)
     # the copy's catalog names its own backups, not the real vault's (it keeps whole paths);
     # an in-place backup outside the vault is read where it is (the write guard keeps it)
@@ -228,7 +347,6 @@ def real_vault_copy(tmp_path_factory) -> Path | None:
             if isinstance(path, str) and os.path.normcase(path).startswith(real + os.sep):
                 entry["path"] = str(dest / Path(path).resolve().relative_to(root.resolve()))
         catalog.write_text(json.dumps(held, indent=2), encoding="utf-8")
-    return dest
 
 
 #: The game version of the made-up game data the tests use (tests/test_gamedata.build_root:

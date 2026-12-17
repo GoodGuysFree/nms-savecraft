@@ -1,8 +1,8 @@
 """The changelog inside the app (a changelog page below the credits, as NMS Save Vault has):
 the Changelog page shows it, and What's new is its highlights. No Tk here.
 
-``TEXT`` is CHANGELOG.md word for word from its first version heading to the end: the releases,
-without Unreleased. At each release copy it again (RELEASING.md, step 4.8); tests/test_changelog.py
+``TEXT`` is CHANGELOG.md word for word from its first version heading to the end: the releases.
+At each release tools/release.py prep writes it again (RELEASING.md, step 5); tests/test_changelog.py
 fails until the two match and the newest release is ``__version__``. It is code, not a data
 file, so every kit carries it as it carries the rest of Savecraft."""
 from __future__ import annotations
@@ -54,6 +54,44 @@ def heading(release: Release) -> str:
 
 
 TEXT = """\
+## 0.1.2 - 2026-12-17
+
+- Smaller updates, and Install update on Linux too.
+  - Install update downloads only the files that changed when it can, often a few megabytes
+    instead of about 160. Each file is checked, and the whole version is downloaded when the
+    changed files are not enough. Updating to this version is still the whole download: the
+    small ones start with the next.
+  - On Linux, Savecraft can now install a new version itself, as on Windows. Download this
+    version by hand; Install update works from here on, if Savecraft's folder is yours to change. On
+    macOS, updates are still downloaded by hand.
+- Archived ships reached from the keyboard.
+  - On Ship slots, Tab reaches the Starship Archive's ships as it does the stored
+    multi-tools: the arrows go to the ship beside, Space or Enter chooses one, and Shift+F10
+    or the Menu key shows its menu.
+- The main game or expedition shown is kept.
+  - Inventories, Ship slots, Multi-tools and Eggs/Companions show each save's main game or
+    expedition as it was last shown there, also after Savecraft is closed and opened again;
+    until one is picked, the one the save is playing.
+  - Inventories shows a save that has only an expedition (a new game started on one) as that
+    expedition, as the other pages do, instead of an empty main game.
+  - The lists to pick a save to copy, move, paste, import or fetch back into list such a save
+    as its expedition only, no longer also as a main game it does not have; and what is in it
+    no longer offers Copy to the main game.
+- An optional installer for Windows, with shortcuts.
+  - The Windows kit has install.bat: it copies Savecraft to %LOCALAPPDATA%\\Programs\\NMSSavecraft
+    and offers a Desktop and a Start Menu shortcut. uninstall.bat removes the program and those
+    shortcuts. Neither touches your saves, the vault or Savecraft's settings. Running
+    NMSSavecraft.exe straight from the extracted folder works as before.
+- One selection at a time on Ship slots and Multi-tools.
+  - Choosing a ship in the Starship Archive, or a stored multi-tool, clears the slot chosen,
+    and the reverse, so buttons, menus and keys act on what is chosen. Restore puts a ship
+    into the first empty slot; drag it onto a slot to pick another.
+- Clearer words, and windows that fit a low screen.
+  - Ship slots says what a corvette workshop draft is, and what Clear draft... does with it.
+  - Edit frigate says that a frigate's class comes from its traits.
+  - Edit frigate, Traits, Add item and Keyboard shortcuts fit a 1080p screen at 150% scaling: what
+    has no room scrolls, and their buttons stay in view.
+
 ## 0.1.1 - 2026-12-12
 
 - Corvette parts in Add item and Unlocks.

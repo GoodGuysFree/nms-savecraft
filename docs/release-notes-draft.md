@@ -85,7 +85,7 @@ the game (and the Xbox app, for an Xbox save) before changing a save.
   backups go by NMS Save Vault's schedule, after listing every one it would delete.
 - **Newer versions**: Savecraft asks once whether to check GitHub for a newer version; then it
   checks once a day and, when one is out, shows what changed (**What's new**, on its bar). On
-  Windows it installs it when you say so; on Linux and macOS it opens the download page.
+  Windows and Linux it installs it when you say so; on macOS it opens the download page.
   That is the only thing it goes online for.
 
 ## Install
@@ -103,8 +103,9 @@ save folder first (its README.txt says where Proton keeps it and how), then run
 
 **macOS (Apple silicon):** download `NMSSavecraft-0.1.0-macos-arm64.tar.gz`, extract it, copy
 your save folder first (its README.txt says how), then open `NMSSavecraft.app` in the
-`NMSSavecraft-0.1.0` folder: right-click it and choose **Open** the first time, as it has no
-Apple signature. macOS: waiting for confirmation - if you use it, please report. SHA-256:
+`NMSSavecraft-0.1.0` folder. It has no Apple signature, so the first time run
+`xattr -dr com.apple.quarantine NMSSavecraft-0.1.0` in Terminal, in the folder above it (up to
+macOS 14, right-clicking the app and choosing **Open** may do). macOS: waiting for confirmation - if you use it, please report. SHA-256:
 `<macos sha256>`.
 
 ## Bundled core

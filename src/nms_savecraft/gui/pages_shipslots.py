@@ -32,7 +32,7 @@ from .. import (authentication, clipboard, construction, edits, fabparts, fabshi
                writer)
 from . import messagebox
 from . import actions, dots, editship, itemactions, savelist
-from .gamechoice import GAMES, game_for
+from .gamechoice import GAMES, PickedGames, game_for
 from .waiting import wait_cursor, waits
 from .scrolling import Scrolled
 from .widgets import (bind_context, FlowBar, card_keys, popup, follow_save, holds, px, types_in,
@@ -251,7 +251,7 @@ class ShipSlotsPage(ttk.Frame):
         # the game shown: the main game or the expedition (GAMES); of a save with both, the
         # one picked for it (_games), else the one the game loads
         self.context = "base"
-        self._games: dict = {}
+        self._games = PickedGames(app, "shipslots")    # kept for the next start
         self.slots: shipslots.Slots | None = None
         # the save's Starship Archive, and the archived ship chosen there (its place)
         self.archive: shiparchive.Archive | None = None
@@ -1202,8 +1202,12 @@ class ShipSlotsPage(ttk.Frame):
             elif d.new:                         #  (the game's data: LIKELY; -1
                 what = ", most likely for a new corvette"     # is the game's default)
             lines.append(draft_words(d, what))
-        self.draft_note.configure(text=" ".join(lines) + " It counts toward the limit; finish "
-                                  "or cancel it at the corvette workshop.")
+        self.draft_note.configure(text=" ".join(lines) + " This is an unfinished "
+                                  "build at the corvette workshop, not a ship. Its parts count "
+                                  "toward the save's base part limit until it is finished or "
+                                  f"cancelled there. {CLEAR_DRAFT} removes it here instead: the "
+                                  f"parts placed in it go back in the {shipslots.CACHE_NAME}, "
+                                  "and your ships don't change.")
         if not self.draft_box.winfo_manager():
             self.draft_box.pack(anchor="w", fill="x", before=self.side_title)
 
@@ -1496,6 +1500,10 @@ class ShipSlotsPage(ttk.Frame):
     def select(self, slot: int | None = None, design: int | None = None) -> None:
         self.selected, self.design = slot, design
         self._design_was = self._design_id(design)
+        if slot is not None or design is not None:
+            # one thing chosen on the page at a time: the archived ship chosen goes
+            self.archived = None
+            self._mark(self.archive_rings, set())
         # boxed in the accent colour (missing the blue rectangles that mark
         # 'selected')
         self._mark(self.rings, {slot})
@@ -1807,6 +1815,8 @@ class ShipSlotsPage(ttk.Frame):
         frame.pack(fill="both", expand=True)
         self.archive_rings[r.at] = ring
         self.archive_cards[r.at] = frame
+        # the keyboard reaches it as a stored multi-tool: Tab, the arrows, Space, its menu
+        card_keys(ring, frame, lambda j=r.at: self.choose_archived(j))
         top = ttk.Frame(frame)
         top.pack(fill="x")
         self.archived_dots[r.at] = dot = ttk.Label(top)
@@ -1849,6 +1859,13 @@ class ShipSlotsPage(ttk.Frame):
     def choose_archived(self, at: int | None) -> None:
         """The archived ship at ``at`` (its place in the archive) chosen; None: none."""
         self.archived = at if at is not None and at in self.archive_cards else None
+        if self.archived is not None:
+            # one thing chosen on the page at a time: the slot or design chosen goes, so the
+            # buttons, menus and keys act on the archived ship alone
+            self.selected = self.design = None
+            self._design_was = None
+            self._mark(self.rings, set())
+            self._mark(self.side_rings, set())
         self._mark(self.archive_rings, {self.archived})
         self._states()
 
@@ -1895,15 +1912,13 @@ class ShipSlotsPage(ttk.Frame):
                                          f"storage instead.\n\n")
 
     def restore_archived(self) -> None:
-        """The archived ship chosen back into a ship slot: the empty card chosen, else the
-        lowest empty slot, as the game does."""
+        """The archived ship chosen back into the lowest empty slot, as the game does (into
+        another empty slot: drag it there)."""
         j = self.archived
         if j is None:
             return
-        card = self._card_of(self.selected)
-        into = card.slot if card is not None and card.asset is None else None
         ctx = self.context
-        self._hold(lambda root: shiparchive.restore(root, j, ctx, slot=into))
+        self._hold(lambda root: shiparchive.restore(root, j, ctx))
 
     def delete_archived(self) -> None:
         j = self.archived
@@ -2451,7 +2466,7 @@ class ShipSlotsPage(ttk.Frame):
     def _press(self, event, what: tuple) -> None:
         if what[0] == "card":
             self.select(what[1])
-        elif what[0] == "archived":         # the slot chosen stays: Restore goes into it
+        elif what[0] == "archived":
             self.choose_archived(what[1])
         else:
             self.select(None, what[1])

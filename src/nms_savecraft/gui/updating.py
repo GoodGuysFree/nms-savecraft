@@ -23,7 +23,10 @@ AT_START = True
 
 
 def startup(app) -> None:
-    """Ask once, then check quietly at most once a day."""
+    """Say what an update that failed left to say (Linux), ask once, then check quietly at most
+    once a day."""
+    if said := updates.at_start():
+        messagebox.showwarning("Install update", said, parent=app)
     if app.settings.update_check == updates.ASK:
         ask(app)
     if app.settings.update_check != updates.ON:
@@ -114,8 +117,8 @@ def show_bar(app, release) -> None:
     app.release = release
     app.update_text.set(f"Version {release.version} of NMS Savecraft is out: you have "
                         f"{__version__}.")
-    # Install update only where it would work: the packaged app, on Windows, and a release
-    # with its zip attached
+    # Install update only where it would work: the packaged app, on Windows or Linux, and a
+    # release with its kit attached
     if updates.can_install(release)[0]:
         app.install_button.pack(side="right", padx=(0, 6), before=app.page_button)
     else:
@@ -156,11 +159,12 @@ def install(app, confirm: bool = True) -> None:
         messagebox.showinfo("Install update", f"{why}\n\nYou can still download it from the "
                                               f"releases page.", parent=app)
         return
-    size = f" (about {release.asset_size / 1_048_576:.0f} MB)" if release.asset_size else ""
+    size = f" (about {_mb(release.download_size)} MB)" if release.download_size else ""
+    only = "Only the files that changed are downloaded. " if release.kits else ""
     if confirm and not messagebox.askyesno(
             "Install update",
             f"Download and install version {release.version}{size}?\n\n"
-            f"It is downloaded from GitHub and checked before anything is replaced. "
+            f"{only}It is downloaded from GitHub and checked before anything is replaced. "
             f"Savecraft then closes and opens again on the new version.\n\n"
             f"Your settings, your vault and your saves are not touched.", parent=app,
             yes="Download and install", no="Not now"):
@@ -181,6 +185,12 @@ def install(app, confirm: bool = True) -> None:
         messagebox.showerror("Install update", f"{exc}\n\nNothing was changed.", parent=app)
         return
     _leave(app)
+
+
+def _mb(size: int) -> str:
+    """A download's size in MB: "160", and "0.7" where a whole number would say little."""
+    mb = size / 1_048_576
+    return f"{mb:.0f}" if mb >= 10 else f"{max(mb, 0.1):.1f}"
 
 
 def _not_now(app) -> str:
@@ -263,8 +273,18 @@ def _download(app, release):
                     bar.configure(mode="determinate")
                     measured = True
                 bar.configure(maximum=total, value=got)
-                label.configure(text=f"Downloading version {release.version}: "
-                                     f"{got / 1_048_576:.1f} of {total / 1_048_576:.1f} MB")
+                if got >= total:                # unpacked or put together: some seconds
+                    label.configure(text=f"Downloaded; now checking version {release.version}.")
+                    app.update()
+                    time.sleep(0.05)
+                    continue
+                # more than was said: the update kits did not do, and the whole kit is coming
+                whole = release.kits and total > release.download_size
+                label.configure(
+                    text=("The changed files alone were not enough: downloading all of it.\n"
+                          if whole else "")
+                    + f"Downloading version {release.version}: "
+                      f"{got / 1_048_576:.1f} of {total / 1_048_576:.1f} MB")
             elif got:
                 label.configure(text=f"Downloading version {release.version}: "
                                      f"{got / 1_048_576:.1f} MB")

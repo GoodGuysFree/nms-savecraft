@@ -42,8 +42,8 @@ Without game data, Savecraft refuses the edits that need it.
 
 ```
 uv run --extra dev pytest              # the full suite, without the slow tests
-uv run --extra dev pytest -n auto      # the same, in parallel
-uv run --extra dev pytest -m slow      # the slow checks against real data
+uv run --extra dev pytest -n 4         # the same, in parallel
+uv run --extra dev pytest -m slow -n 4 # the slow checks against real data
 ```
 
 - The slow tests read real saves and the real game-data export, read-only. They skip when
@@ -52,12 +52,35 @@ uv run --extra dev pytest -m slow      # the slow checks against real data
   window flashes or takes your keyboard:
 
   ```
-  uv run python tools/hidden_desktop.py uv run --extra dev pytest -n auto
+  uv run python tools/hidden_desktop.py uv run --extra dev pytest -n 4
   ```
 
   `uv run python tools/hidden_desktop.py --check` shows that the hidden desktop works.
 - If you also work on NMS Save Vault, do not run its tests and these at the same time. Both
   apps share the vault state on your machine.
+
+### Before a merge, and after
+
+A branch runs the tests its change needs, not the whole suite:
+
+```
+uv run python tools/affected_tests.py <the branch it was made from>
+uv run --extra dev pytest -n 4 $(uv run python tools/affected_tests.py <base>)
+```
+
+It lists the test files that import or name each changed module (and the modules that import
+it), and the changed tests; a change to what every test rests on (`tests/conftest.py`,
+`pyproject.toml`, `packaging/`, `tools/`, an `__init__.py`, a file it cannot map) lists
+`tests`, the full suite. Run your own focused tests for the change too. The full suite runs
+once on the development branch after each batch of merges, and the full and slow suites run
+on the exact tree of every release ([RELEASING.md](RELEASING.md)).
+
+## The changelog
+
+A change users will notice adds one fragment to `changes.d` in the branch that makes it: one
+short highlight with its detail, as [changes.d/README.md](changes.d/README.md) says. Never
+edit `CHANGELOG.md` in a branch: the release writes it from the fragments, so branches never
+clash over it.
 
 ## The rules
 

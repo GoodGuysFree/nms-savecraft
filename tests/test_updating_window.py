@@ -504,3 +504,19 @@ def test_the_release_notes_read_as_plain_text():
         ("item", "1.", "first"),
         ("text", "", "Plain words."),
     ]
+
+
+def test_the_question_says_the_small_size_when_only_changes_are_downloaded(app, monkeypatch):
+    from nms_savecraft import smallupdate
+    from nms_savecraft.gui import updating
+    monkeypatch.setattr(updates, "can_install", lambda release=None: (True, ""))
+    asked: list = []
+    monkeypatch.setattr(updating.messagebox, "askyesno",
+                        lambda title, text, **k: asked.append(text) and False)
+    whole = replace(NEWER, asset_size=160 * 1_048_576)
+    kit = smallupdate.Kit("9.9.8", "9.9.9", "https://github.com/x", "x", 730_000, "a" * 64)
+    for release in (whole, replace(whole, kits=(kit,))):
+        app.release = release
+        updating.install(app)
+    assert "(about 160 MB)" in asked[0] and "that changed" not in asked[0]
+    assert "(about 0.7 MB)" in asked[1] and "Only the files that changed" in asked[1]

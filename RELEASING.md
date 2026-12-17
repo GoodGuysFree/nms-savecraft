@@ -42,7 +42,7 @@ The core must know the new save version first. In the NMS Save Vault checkout
 meta format or top-level key, test, bump the version, and publish its release with its core
 wheel.
 
-Savecraft's kit takes that released wheel (`-CoreWheel`, step 6), or the core built from
+Savecraft's kit takes that released wheel (`-CoreWheel`, step 7), or the core built from
 `../NMSVault` checked out at the release tag.
 
 `-CoreWheel` takes only a wheel pinned in `packaging/core-wheels.sha256`. For a new core wheel
@@ -78,58 +78,106 @@ The build refuses a wheel with no line there, or with a different SHA-256.
 5. Anything else the update changed that Savecraft relies on: test first, then fix.
 6. A new expedition: its rewards and unlocks come with the game data. Check them on the
    Unlocks page with a save of the new version.
-7. The version number (the maintainer picks it): `version` in `pyproject.toml`, `__version__` in
-   `src/nms_savecraft/__init__.py`, and the version and game version in `README.md`.
-8. The changelog: in `CHANGELOG.md`, turn `## Unreleased` into `## <version> - <date>`
-   (a few short highlights, each with its detail under it), then copy everything from that
-   heading to the end into `TEXT` in `src/nms_savecraft/changelog.py`. The Changelog page and
-   What's new show it; `tests/test_changelog.py` fails until the two match and the newest
-   release is the new version.
-9. The release notes: start from `docs/release-notes-draft.md` and add
-   `docs/known-issues.md`.
-10. Commit everything. The release zip and the Linux and macOS kits refuse a kit built from uncommitted
-   source code (`src/`), but not an uncommitted version number or other file.
+7. A fragment in `changes.d` for what users will notice (see its README); commit.
 
-## 5. Tests
+## 5. Prepare the release
 
-On Windows, run each through `tools/hidden_desktop.py` (see CONTRIBUTING.md):
+The maintainer picks the version number. Then:
 
 ```
-uv run --extra dev pytest -n auto
-uv run --extra dev pytest -m slow
+uv run python tools/release.py prep <version>
 ```
 
-Both must pass. The slow tests read the real saves and the game-data export, read-only.
+It writes the version into `pyproject.toml`, `src/nms_savecraft/__init__.py` and the README's
+status line; the release's part of `CHANGELOG.md` (`## <version> - <date>`) from the
+fragments in `changes.d` (see its README), and the app's copy of it (`TEXT` in
+`src/nms_savecraft/changelog.py`, which the Changelog page and What's new show); and deletes
+the fragments. A release shows at most seven highlights: with more, prep stops and says so,
+and you merge fragments first. It also writes `dist\release-notes-<version>.md` from
+`docs/release-notes-draft.md` and `docs/known-issues.md`: write its intro, check its Known
+issues against `docs/known-issues.md`, and leave the checksum placeholders for the kits step.
+
+Read every user-facing line again for what it implies, not only what it says (README,
+changelog, release notes, kit READMEs, in-app help), then commit. The kits refuse a tree with
+uncommitted changes.
+
+## 6. Tests
+
+```
+uv run python tools/release.py test --gamedata <game-data export>
+```
+
+It runs the full suite and then the slow suite (`-m slow`), both with 4 workers through
+`tools/hidden_desktop.py`, with `NMS_SAVECRAFT_TEST_GAMEDATA` set (never
+`NMS_SAVECRAFT_GAMEDATA`), and prints each one's counts and failures. Both must pass. The slow
+tests read copies of the real saves and the vault, and the game-data export, read-only. On
+a pass it records the tree tested (`dist\release-<version>-tested.txt`): the kits are built
+only from that tree, so no further full run is needed. Change anything and run it again.
 
 Then a short check by hand, on a copy of a save, never a live one: open it, make one edit,
 apply it and undo it; open Outfits and Unlocks; the window title shows the new game version.
 
-## 6. The kits
+If your setup has a test lock (only one suite on the machine at a time), name its script with
+`--lock` or `NMSSAVECRAFT_TEST_LOCK`, with `--who` and `--session`: every stage that tests or
+builds then waits for the lock, checks it holds it, and releases it when done.
+
+## 7. A fresh clone, and the kits
 
 ```
-pwsh -ExecutionPolicy Bypass -File packaging\build_portable.ps1 -GameData <game-data export> [-CoreWheel <core wheel>]
-pwsh -ExecutionPolicy Bypass -File packaging\make_release_zip.ps1
-uv run python packaging/build_posix_kit.py
+uv run python tools/release.py fresh-kits --core-tag <core tag> --core-wheel <core wheel> --gamedata <game-data export>
 ```
 
-`dist\` then holds:
+Both at once (a build opens no window):
+
+- **fresh**: clones the checked-out branch from this checkout and the core from `../NMSVault`
+  at `<core tag>` into a temp folder, with user folders of its own, and runs the suite there
+  without game data, as a new contributor would. It must pass.
+- **kits**: makes the release commit on `main`: the tested tree, with main's last release as
+  its parent and the release's highlights as its message (main is not checked out). From it,
+  in a temporary worktree beside this checkout, it builds the Windows kit
+  (`build_portable.ps1 -GameData -CoreWheel`), its zip (`make_release_zip.ps1`) and the Linux
+  and macOS kits (`build_posix_kit.py all`), and copies them into `dist\`, the Windows kit
+  into `dist\official-dev` too. It checks each `.sha256` and fills the checksums and the core
+  into the release notes.
+
+Each also runs alone (`fresh ...`, `kits ...`). `dist\` then holds:
 
 - `NMSSavecraft-<version>-windows.zip` and its `.sha256`;
 - `NMSSavecraft-<version>-linux-x86_64.tar.gz` and its `.sha256`;
 - `NMSSavecraft-<version>-macos-arm64.tar.gz` and its `.sha256` (nobody has run it on a Mac
   yet: the release notes say so).
 
-`dist\NMSSavecraft\BUILD-INFO.txt` names the core wheel and its SHA-256. Start the Windows kit
-once: the window title shows the new game version.
+- `NMSSavecraft-<previous>-to-<version>-windows.update`, `...-linux-x86_64.update` and their
+  `.sha256`: the update kits, the files that changed since the release before. `kits` makes each
+  from the two releases' own kits, so the previous release's Windows zip, Linux archive and their
+  `.sha256` must still be in `dist\` (it stops if not).
 
-## 7. The GitHub release (the maintainer's go)
+Savecraft's updater (0.1.2 and later) reads the list of releases and downloads the kit of every
+release between its version and the new one. It takes the whole kit instead when the major
+version changed, the minor version is more than one ahead, a release on the way has no update
+kit, or the kits add up to more than 50 MB. So never leave an update kit out of a release, and
+never delete or replace one that is published.
 
-Publish the NMS Save Vault release first: Savecraft's kit carries its core. Then:
+`dist\NMSSavecraft\BUILD-INFO.txt` names the release commit, the core wheel and its SHA-256.
+Start the Windows kit once: the window title shows the new game version.
+
+## 8. The GitHub release (the maintainer's go)
+
+Publish the NMS Save Vault release first: Savecraft's kit carries its core. `kits` prints the
+commands, with the version filled in. They push main and the tag, create the release as a
+draft, upload the kits, compare each asset's digest with its `.sha256`, and only then publish
+it as the latest:
 
 ```
 git push origin main
-gh release create v<version> -R GoodGuysFree/nms-savecraft --target main --title "NMS Savecraft <version>" --notes-file <release notes> dist\NMSSavecraft-<version>-windows.zip dist\NMSSavecraft-<version>-windows.zip.sha256 dist\NMSSavecraft-<version>-linux-x86_64.tar.gz dist\NMSSavecraft-<version>-linux-x86_64.tar.gz.sha256 dist\NMSSavecraft-<version>-macos-arm64.tar.gz dist\NMSSavecraft-<version>-macos-arm64.tar.gz.sha256
+git tag v<version> main
+git push origin v<version>
+gh release create v<version> -R GoodGuysFree/nms-savecraft --verify-tag --draft --title "NMS Savecraft <version>" --notes-file dist\release-notes-<version>.md
+gh release upload v<version> -R GoodGuysFree/nms-savecraft <each kit, the update kits, and their .sha256 files>
+gh release view v<version> -R GoodGuysFree/nms-savecraft --json assets --jq ".assets[] | .name + \"  \" + .digest"
+gh release edit v<version> -R GoodGuysFree/nms-savecraft --draft=false --latest
 ```
 
-The Windows zip must be the only `.zip` in the release: Savecraft's update check takes the
-first `.zip` of the latest release.
+The tag is pushed before the release is made (creating a release together with a new tag has
+failed on GitHub's side before). The Windows zip must be the only `.zip` in the release:
+Savecraft's update check takes the first `.zip` of the latest release.

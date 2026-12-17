@@ -211,6 +211,96 @@ def test_the_windows_kit_carries_the_licence_the_guide_and_the_changelog_at_its_
     assert (PACKAGING.parent / "CHANGELOG.md").is_file()
 
 
+INSTALLERS = ("install.bat", "uninstall.bat")
+INSTALL_DIR = 'set "INSTALL_DIR=%LOCALAPPDATA%\\Programs\\NMSSavecraft"'
+
+
+def _bat(name):
+    return (PACKAGING / name).read_bytes()
+
+
+def test_the_windows_kit_carries_install_and_uninstall_at_its_root():
+    script = (PACKAGING / "build_portable.ps1").read_text(encoding="utf-8")
+    assert ('foreach ($f in @("install.bat", "uninstall.bat")) '
+            '{ Copy-Item (Join-Path $pkgDir $f) (Join-Path $OutDir $f) }') in script
+    for name in INSTALLERS:
+        assert (PACKAGING / name).is_file()
+
+
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_the_installer_scripts_are_ascii_with_crlf_line_ends(name):
+    """cmd.exe reads a batch file in the OEM code page, and misjumps on goto and call in one
+    with LF line ends (.gitattributes keeps them CRLF in every checkout)."""
+    data = _bat(name)
+    data.decode("ascii")
+    assert data.count(b"\n") == data.count(b"\r\n") > 0
+    assert "*.bat text eol=crlf" in (PACKAGING.parent / ".gitattributes").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_install_and_uninstall_name_the_same_program_folder_and_shortcut(name):
+    text = _bat(name).decode("ascii")
+    assert INSTALL_DIR in text
+    assert 'set "EXE=NMSSavecraft.exe"' in text and 'set "CONSOLE=NMSSavecraft-console.exe"' in text
+    assert 'set "LNK_NAME=NMS Savecraft.lnk"' in text
+    assert "if not defined LOCALAPPDATA" in text           # never "\\Programs\\..." at a drive root
+    assert "GetFolderPath" in text                         # where Windows says, OneDrive too
+
+
+def test_install_copies_the_whole_folder_with_the_icon_and_both_shortcuts():
+    text = _bat("install.bat").decode("ascii")
+    assert 'set "APPSRC=%~dp0"' in text                    # the kit folder it is in
+    assert 'xcopy "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q' in text
+    assert 'set "ICON=%INSTALL_DIR%\\NMSSavecraft.ico"' in text
+    assert "call :mklink Desktop" in text and "call :mklink Programs" in text
+    assert "$s.TargetPath = $env:TARGET" in text and "$s.Description = 'NMS Savecraft'" in text
+    # run from the installed copy (it carries install.bat too), it copies nothing
+    assert 'if /i "%~dp0"=="%INSTALL_DIR%\\" goto installed' in text
+
+
+@pytest.mark.parametrize("name", INSTALLERS)
+def test_install_and_uninstall_refuse_while_the_installed_copy_runs(name):
+    text = _bat(name).decode("ascii")
+    running = text.index("call :running")
+    assert "if not errorlevel 1 goto busy" in text[running:running + 60]
+    assert "Get-Process -Name 'NMSSavecraft', 'NMSSavecraft-console'" in text
+    gate = text.index('for %%F in ("%EXE%" "%CONSOLE%") do (')
+    assert running < gate                                  # asked first, then the delete gate
+    assert 'if exist "%INSTALL_DIR%\\%%~F" goto busy' in text[gate:]
+
+
+def test_uninstall_removes_only_the_program_folder_and_its_own_shortcuts(monkeypatch, tmp_path):
+    """Savecraft's settings (config.app_dir), the saves and the vault are never in the
+    program folder, and the only folder uninstall.bat deletes is that one."""
+    import re
+
+    from nms_savecraft import config
+    text = _bat("uninstall.bat").decode("ascii")
+    removed = re.findall(r'rmdir /s /q "([^"]+)"', text)
+    assert removed and set(removed) == {"%INSTALL_DIR%"}
+    assert re.findall(r'del /f /q "([^"]+)"', text) == ["%INSTALL_DIR%\\%%~F"]
+    assert "set /p \"GO=" in text                          # it asks first
+    # a same-named shortcut to another copy (one run from its own folder) stays
+    assert "$t.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)" in text
+    if config.sys.platform == "win32":                      # where the settings are kept
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        assert config.app_dir() == tmp_path / "NMS Savecraft"  # not in Programs\NMSSavecraft
+
+
+def test_an_installed_copy_updates_itself_like_an_extracted_one(tmp_path):
+    """The updater replaces the folder the launcher runs from, wherever it is, and brings
+    every file of the new kit's root: an installed copy gets the new install.bat and
+    uninstall.bat as well."""
+    from nms_savecraft import updates
+    installed = tmp_path / "AppData" / "Local" / "Programs" / "NMSSavecraft"
+    (installed / "_runtime" / "app").mkdir(parents=True)
+    (installed / "NMSSavecraft.exe").write_bytes(b"MZ")
+    for name in INSTALLERS:
+        (installed / name).write_bytes(_bat(name))
+    assert updates.portable_root(str(installed)) == installed
+    assert 'for %%F in ("%SRC%\\*") do copy /y "%%~fF" "%DST%\\"' in updates._UPDATER
+
+
 def test_every_pinned_core_wheel_has_a_sha256_and_a_wheel_name():
     import re
     lines = [line for line in (PACKAGING / "core-wheels.sha256").read_text(encoding="utf-8").splitlines()

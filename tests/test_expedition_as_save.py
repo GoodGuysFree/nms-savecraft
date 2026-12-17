@@ -19,7 +19,9 @@ def _snap(rows, with_expedition):
     return SimpleNamespace(saves=rows, save_label=label,
                            picker_label=lambda place, name, _base, context="": label(
                                place, name, context),
-                           has_expedition=lambda place: place in with_expedition)
+                           has_expedition=lambda place: place in with_expedition,
+                           games_of=lambda place: {"base", "expedition"}
+                           if place in with_expedition else {"base"})
 
 
 def _row(code, name, platform="steam"):

@@ -112,7 +112,7 @@ Savecraft edits your No Man's Sky saves on this computer: ships, inventories, ba
 - **Designs no ship uses**, on the right: drag one onto a corvette or an empty slot to use it.
 - Pick an older version of the save to copy a ship back from it.
 - **Starship Archive**, below the slots: **Archive ship** puts a ship there, **Restore to a slot** takes it out.
-- **Clear draft...** (shown while a save has a corvette workshop draft) puts the draft's parts back in the workshop cache, then removes the draft.
+- **Clear draft...** (shown while a save has a corvette workshop draft) removes the draft, an unfinished build at the corvette workshop, and puts the parts placed in it back in the Corvette Workshop Cache. Your ships don't change.
 
 ## Ships, multi-tools, companions and pilots
 
@@ -298,7 +298,8 @@ These are on the asset's card and its right-click menu.
 
 - Savecraft asks once whether to check GitHub for a newer version; then it checks once a day, at startup. **Check now** is in Settings.
 - When one is out, a bar at the top says so. **What's new** lists what changed in each version since yours, newest first, read from GitHub when you click it, with **Install update** (or **Open download page**) and **Not now** in the same window.
-- **Install update** (Windows) downloads the new version and opens Savecraft again on it. **Not now** on the bar hides it.
+- **Install update** (Windows and Linux) downloads the new version and opens Savecraft again on it. From 0.1.2 on, it downloads only the files that changed when it can, and the whole version when it can't (you skipped too many versions, or the change is a big one); it says how much before it starts. On Linux it works from 0.1.2 on, when Savecraft's folder is yours to change. On macOS, download the new version from the releases page. **Not now** on the bar hides it.
+- On Windows, **install.bat** in Savecraft's folder copies it to `%LOCALAPPDATA%\Programs\NMSSavecraft` and offers a Desktop and a Start Menu shortcut; **uninstall.bat** there removes it again. Neither touches your saves, the vault or Savecraft's settings, and an installed copy updates the same way. Running Savecraft straight from its folder needs neither.
 
 ## If something goes wrong
 

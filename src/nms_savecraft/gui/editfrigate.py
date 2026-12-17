@@ -16,6 +16,7 @@ from nms_save_vault.core import api
 
 from .. import edits, frigates, present, writer
 from . import actions, messagebox
+from .scrolling import fit_body, window_body
 from .widgets import centre_over, closes_on_escape, enter_answers, px
 
 TITLE = "Edit frigate"
@@ -64,9 +65,8 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     win.title(messagebox.window_title(title))
     win.configure(background=app.p["bg"])
     win.transient(app)
-    frm = ttk.Frame(win, padding=14)
-    frm.pack(fill="both", expand=True)
-    messagebox.window_heading(win, app, title, frm)
+    frm, buttons = window_body(win, app)    # it scrolls on a screen too low for it
+    messagebox.window_heading(win, app, title, win.view)
     win.parts = parts = {}
     wrap = px(win, 330)
 
@@ -122,8 +122,9 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     class_line.pack(anchor="w")
     parts["class"] = class_line
     muted(left, "Kept as it is: a fed living frigate keeps its class." if f.forced else
-          "The game gives it this class for its traits, each time the save loads.").pack(
-        anchor="w")
+          "The class comes from its traits: the game works it out from them each time the save "
+          "loads." + ("" if frigates.traits_why(f, r) else
+                      " To change the class, change the traits.")).pack(anchor="w")
 
     heading(left, "Damage")
     repair = tk.BooleanVar(win, value=False)
@@ -281,8 +282,6 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     for box in trait_boxes:
         box.bind("<<ComboboxSelected>>", traits_changed)
     race_box.bind("<<ComboboxSelected>>", show_race)
-    buttons = ttk.Frame(frm)
-    buttons.grid(row=1, column=0, columnspan=2, sticky="e", pady=(14, 0))
     ok = ttk.Button(buttons, text="Change", style="Accent.TButton", command=change)
     ok.pack(side="right")
     cancel = ttk.Button(buttons, text="Cancel", command=win.destroy)
@@ -293,6 +292,7 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     checked()
     closes_on_escape(win)
     enter_answers(win, parts["change"])   # Enter: Change, as a box's default
+    fit_body(win)
     centre_over(win, app)
     win.grab_set()
     win.wait_window()
