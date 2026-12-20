@@ -112,9 +112,9 @@ def test_a_new_corvette_s_draft_goes_back_into_the_cache_then_is_removed():
                          "Corvette Workshop Cache")
     # the parts the limit counts said as the side panel says them, never a second "Its N parts"
     # ("Its 3 parts ... Its 173 parts" read as a mistake)
-    assert ("It stops counting toward the base part limit (11 with the workshop's build "
-            "grid).") in edit.ask
-    assert edit.ask.count("Its ") == 1 and "Its 11 parts" not in edit.ask
+    assert ("It stops counting toward the base part limit (6 with the workshop's own hidden "
+            "parts).") in edit.ask
+    assert edit.ask.count("Its ") == 1 and "Its 6 parts" not in edit.ask
     after = applied(root, edit)
     assert not shipslots.slots_of(after).drafts
     assert not any(api.get(b, "BaseType", "PersistentBaseTypes") == "UITempShipBase"
@@ -128,7 +128,7 @@ def test_a_new_corvette_s_draft_goes_back_into_the_cache_then_is_removed():
     assert api.get(psd, "CorvetteDraftShipSeed") == 0
     # the design and the ships stay as they were
     assert [d.parts for d in shipslots.slots_of(after).cards[1].designs] == [3]
-    assert construction.total(psd) == construction.total(_psd(root)) - (len(grid()) + len(NEW))
+    assert construction.total(psd) == construction.total(_psd(root)) - (1 + len(NEW))
 
 
 def test_a_corvette_s_draft_gives_back_only_the_parts_beyond_its_design():
@@ -149,7 +149,7 @@ def test_a_draft_of_the_workshop_s_own_parts_only_puts_nothing_back():
     root = fleet(draft())
     edit = shipslots.clear_draft(root)              # no game data needed: nothing goes back
     assert "nothing goes back into the cache" in edit.ask
-    assert "It stops counting toward the base part limit (6 with the workshop's build grid)."         in edit.ask
+    assert "It stops counting toward the base part limit (1 with the workshop's own hidden parts)."         in edit.ask
     after = applied(root, edit)
     assert not shipslots.slots_of(after).drafts and cache(after) == cache(root)
 

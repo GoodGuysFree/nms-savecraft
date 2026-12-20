@@ -188,6 +188,18 @@ def when(text: str) -> float | None:
         return None
 
 
+def shared_in(data: bytes):
+    """What a parked file's bytes hold (share.Shared, or an Entry), checked as
+    :func:`read_stored` checks it; None for what is not one."""
+    try:
+        doc = json.loads(data.decode("utf-8"), parse_constant=share._refuse)
+        if isinstance(doc, dict) and doc.get("format") == ENTRY_FORMAT:
+            return _read_entry(doc)
+        return share.read_shared(data)
+    except (EditError, UnicodeDecodeError, ValueError, RecursionError):
+        return None
+
+
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

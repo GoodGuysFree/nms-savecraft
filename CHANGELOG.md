@@ -3,6 +3,56 @@
 What changed in each release of NMS Savecraft, the newest first. Savecraft shows the same on
 its Changelog page, and the first time a new version starts it shows what's new.
 
+## 0.1.3 - 2026-12-20
+
+- The clipboard line shows if a paste fits.
+  - The line saying what the clipboard holds turns red when what is selected (a ship slot, a
+    cell of an inventory, the save of the rows selected on the Assets page) cannot take it;
+    point at it to see why. It turns green when nothing seen so far stops the paste (the
+    paste itself still checks the save before it changes anything). With nothing selected to
+    paste into, it looks as before.
+- Base parts counted as game version 7.16 counts them.
+  - From 7.16 on, the corvette workshop's hidden build grid no longer counts toward the
+    21,000 base parts limit, so a save with a workshop draft shows fewer parts. This comes
+    from the game's program; it has not been tried in the game. Saves from older game versions
+    are counted as before.
+- Get expedition things back into the main game.
+  - In History, Get it back into the save now asks, for something from an expedition, whether
+    it goes into the main game or the expedition the save is on now. Before, it was refused
+    when the save had no expedition, and otherwise went into the new one.
+- Copy and paste multi-tools.
+  - On the Multi-tools page, Copy to clipboard (Ctrl+C) copies a carried or a stored
+    multi-tool, and Paste... (Ctrl+V) puts it into an empty slot of the save shown, this save
+    or another. It is checked and fitted to the save's game version as Import from a file does,
+    and waits as a change to apply. The clipboard line shows green or red for the slot selected.
+  - With the rack selected (a stored multi-tool or its empty place), Paste... puts the
+    copied multi-tool into the rack's first free place, as Store in the rack puts one there,
+    with the same checks; the clipboard line says when the rack is full.
+- Paste a title and banner, or assets, into several saves.
+  - On the Saves page, Copy title and banner copies the selected save's title and
+    banner (icon and colours). Select one or more saves (Ctrl+click, Shift+click) and press
+    Ctrl+V, or use Copy title and banner to other saves... to pick them in a list.
+  - Each save is its own change, undone on its own. A save that cannot take them is left out
+    and named. They go into the part of each save the game loads; nothing is unlocked for the
+    account. How the banner looks in the game is not yet tried there.
+  - Assets copied on the Assets page (Ctrl+C) go into several saves the same way: select the
+    saves on the Saves page and press Ctrl+V. Each goes into the part of each save the game
+    loads, one change an asset; a save without room for them is left out and named.
+- Pictures in Storage; Edit ship greys an unused Change.
+  - On the Storage page, select something you parked to see its picture, as on the Assets page.
+    An egg or a stack shows its icon. A base has no picture.
+  - In Edit ship, Change turns on as soon as anything differs from the ship as it is, and off
+    again when you put it back.
+- Technology: drag several, and unselect slots.
+  - Several selected technologies can be dragged together between a ship's technology and its
+    cargo, in one change.
+  - Technology the game does not pack no longer stops a paste or a drag of several: it is left
+    out and named, and the rest goes.
+  - Several stacks you selected stay selected when you go to another inventory and come back.
+    Ctrl+click unselects one; a click on a selected slot keeps the selection.
+  - The class badges of a ship's technology no longer disappear when you click its cargo.
+  - On a short page, a click on the other inventory selects the slot you clicked.
+
 ## 0.1.2 - 2026-12-17
 
 - Smaller updates, and Install update on Linux too.

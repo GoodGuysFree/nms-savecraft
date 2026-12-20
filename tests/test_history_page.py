@@ -253,3 +253,65 @@ def test_now_as_saved_compares_just_what_is_held(app, tmp_path, monkeypatch):
     app.update()
     rows = [page.changes.item(i, "values") for i in page.changes.get_children()]
     assert [(r[0], r[2]) for r in rows] == [("changed", "Held")]  # only the change held
+
+
+def _with_expedition(older):
+    """The older version was on an expedition, with a ship of its own there."""
+    import copy
+    there = copy.deepcopy(older["BaseContext"])
+    there["PlayerStateData"]["ShipOwnership"][0]["Name"] = "Voyager"
+    older["ExpeditionContext"] = there
+
+
+def test_what_was_in_an_expedition_gone_since_goes_into_the_main_game(world, request, tmp_path,
+                                                                      monkeypatch):
+    """It used to be put back on the side it came from only: refused in a save with no expedition
+    now, and into the new one in a save on another."""
+    from nms_savecraft import writer
+    from nms_savecraft.gui import actions
+    now = save("First")                             # with a free ship slot
+    now["BaseContext"]["PlayerStateData"]["ShipOwnership"].append(
+        {"Name": "", "Resource": {"Filename": "", "Seed": [False, "0x0"]},
+         "Inventory": {"Slots": []}})
+    testing.write_steam_save(world[0], 1, now, name="First", saved_at=1_790_000_000)
+    app = request.getfixturevalue("app")
+    page = _two_versions(app, tmp_path, monkeypatch, _with_expedition)
+    page.tree.selection_set(["now", "v0"])
+    app.update()
+    row = next(i for i in page.changes.get_children()
+               if page._compared[1][i].before is not None
+               and page._compared[1][i].before.name == "Voyager")
+    assert page._compared[1][row].before.context == "expedition"
+    page.changes.selection_set([row])
+    app.update()
+    assert page.back_btn.instate(["!disabled"])
+    asked = []
+    answers = [False, True]
+    monkeypatch.setattr(actions.messagebox, "askokcancel",
+                        lambda title, text, **k: asked.append(text) or answers.pop(0))
+    page.get_back()                                 # Cancel: nothing held
+    assert not app.held.changes
+    page.get_back()
+    assert "no expedition now" in asked[-1] and "into the main game?" in asked[-1]
+    (change,) = app.held.changes
+    root = writer.root_seen(app.held, change.parts[0][0])
+    ships = [a.name for a in api.assets_of(root) if a.kind == "ship" and a.context == "base"]
+    assert "Voyager" in ships and "Swift" in ships
+    assert not api.get(root, "ExpeditionContext")
+
+
+def test_into_which_game_is_asked_only_for_what_was_in_the_expedition(app, monkeypatch):
+    from nms_savecraft.gui import actions
+    asked = []
+    monkeypatch.setattr(actions.messagebox, "askyesnocancel",
+                        lambda title, text, **k: asked.append(text) or answer[0])
+    place = app.snapshot.live.saves[0].place
+    mine, theirs = SimpleNamespace(context="base"), SimpleNamespace(context="expedition")
+    games = {"base", "expedition"}
+    monkeypatch.setattr(type(app.snapshot), "games_of", lambda self, place: games)
+    assert actions.back_into(app, place, [mine]) == "" and not asked
+    for answer, into in (([True], "base"), ([False], ""), ([None], None)):
+        assert actions.back_into(app, place, [mine, theirs]) == into
+    assert len(asked) == 3 and "Some of these were" in asked[0]
+    games = {"expedition"}                          # no main game: nothing to ask
+    assert actions.back_into(app, place, [theirs]) == "" and len(asked) == 3

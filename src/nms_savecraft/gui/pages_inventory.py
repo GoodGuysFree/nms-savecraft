@@ -331,6 +331,9 @@ class InventoriesPage(ttk.Frame):
         # more cells picked with Ctrl+click, of the inventory at _picks_where (need 26)
         self.picks: set[tuple[int, int]] = set()
         self._picks_where: tuple | None = None
+        # several picked in an inventory left for another: {cell: item} by _picks_key, picked
+        # again when it is gone back to
+        self._kept_picks: dict[tuple, dict] = {}
         self._ctrl_toggle: tuple[int, int] | None = None
         self._build()
         board = getattr(app, "clipboard", None)
@@ -750,6 +753,8 @@ class InventoriesPage(ttk.Frame):
             moved, self._keep_picks = getattr(self, "_keep_picks", None), None
             if kept and moved:                          # several dragged: still picked there
                 self.picks, self._picks_where = set(moved), self._picks_key()
+            if not kept:
+                self._pick_again()
         self.draw()
         self._show_slot()
 
@@ -797,6 +802,7 @@ class InventoriesPage(ttk.Frame):
             self.app.step()                         # another inventory: a step back returns from
             self.container, self.sel, self._picked = chosen, None, None
             self.picks = set()                      # the picks stay with their inventory
+            self._pick_again()                      # those left in this one are back
             self.draw()
             self._show_slot()
             if not getattr(self, "_keep_view", False) and self.other_blocks:
@@ -865,6 +871,19 @@ class InventoriesPage(ttk.Frame):
         self._scroll_canvas_to(before - top)
         return True
 
+    def _choose_at(self, e) -> tuple[int, int]:
+        """The cell under the event ``e``, its inventory chosen when it is another one of the
+        page: the cell is read first, as a page shorter than the window cannot keep its view
+        then, and another cell would be under the mouse."""
+        hit = self._other_at(e)
+        if hit is None:
+            return self._cell_at(e)
+        step = self.cell + GAP
+        x = int(self.canvas.canvasx(e.x) // step)
+        y = int((self.canvas.canvasy(e.y) - hit[1]) // step)
+        self._switch_at(e)
+        return x, y
+
     def _draw_page(self, cv, c, width: int, height: int, step: int, cell: int) -> list:
         """The other inventories of ``c``'s page, above and below it, each under its name, and
         the grid's scroll region round them all (``c`` is drawn at 0, as it always was). The
@@ -918,6 +937,7 @@ class InventoriesPage(ttk.Frame):
         icon_size = round((cell - 2 * EDGE) * ICON_SHARE)
         lines = 2 if cell >= px(cv, 60) else 1
         coming = []
+        kept = self._kept_in(c)
         for y in range(height):
             for x in range(width):
                 x0, y0 = x * step, oy + y * step
@@ -949,10 +969,18 @@ class InventoriesPage(ttk.Frame):
                 for n, text in enumerate(cell_lines(name, cell - 6, small.measure, most)):
                     _outlined(cv, x0 + cell // 2, y0 + 2 + n * line, text, "n", small,
                               ("other",), p)
+                letter = getattr(item, "cls", None)
+                if letter:              # its class badge, whichever grid is the chosen one
+                    _badge(cv, x0 + 3, y0 + cell - 4, letter, self.app.f["bold"],
+                           ("other", f"{block}class{x}_{y}"))
                 text = amount_shown(slot, item)
                 if text:
                     _outlined(cv, x0 + cell - 4, y0 + cell - 6, text, "se",
                               self.app.f["bold"], ("other",), p)
+        for x, y in kept:               # several picked there: still picked, to go back to
+            x0, y0 = x * step, oy + y * step
+            cv.create_rectangle(x0 + 1, y0 + 1, x0 + cell - 1, y0 + cell - 1,
+                                outline=p["accent"], width=2, tags=("other", "kept"))
         return coming
 
     def show_inventory(self, place, context: str, owner: str, index: int | None, field: str | None,
@@ -1307,6 +1335,7 @@ class InventoriesPage(ttk.Frame):
                              + title_note(self._vehicles.get(place, {}), c),
                              image=swatch(self.app, self._chest_colour(c), TITLE_SWATCH, 6),
                              compound="left")
+        self._keep_picked()
         width, height = self._shape(c)
         # every filled slot says "amount/most"; every cell is one square,
         # the same in every inventory and window, that holds the widest
@@ -1392,6 +1421,7 @@ class InventoriesPage(ttk.Frame):
         # a destination's lining is drawn instead of its box; one
         # the outlines leave out keeps its box
         outlines = self._paste_cells(c)
+        self._drawn_outlines = (c, self._picked, getattr(self, "_shift", False), outlines)
         lined = {(x, y) for x, y, _why in outlines or ()}
         for px_, py_ in sorted(self.picked_cells()):   # the slots picked
             if (px_, py_) in lined:                         # (Ctrl+click: more, need 26)
@@ -1403,6 +1433,9 @@ class InventoriesPage(ttk.Frame):
         self._draw_paste(c, width, height, step, cell, outlines)
         cv.tag_raise("dot")                     # over the item's name
         self._icons_after(coming + others, icon_size, step, cell)
+        check = getattr(self.app, "clip_check_soon", None)
+        if check is not None:
+            check()                             # the clipboard line's colour
 
     # --- the grid's icons, after the grid (Do 1 and 2) -------------------
 
@@ -1608,22 +1641,20 @@ class InventoriesPage(ttk.Frame):
     def _press(self, e) -> None:
         if self.container is None:
             return
-        self._switch_at(e)              # another inventory of the page: chosen first
-        x, y = self._cell_at(e)
+        x, y = self._choose_at(e)       # another inventory of the page: chosen first
         if not self._inside(x, y):
             self._unpick()
             return
         # Ctrl+click picks one more (or, on one picked already, lets it go once the click is
-        # not a drag: Ctrl+drag copies a stack); a click alone picks only that one (need 26)
+        # not a drag: Ctrl+drag copies a stack); a click alone picks only that one (need 26),
+        # and on one picked already lets none go: Ctrl+click does that
         ctrl = holds(self.canvas, e, "ctrl")
         held = self.picked_cells()
         stacks = [s for s in self.container.slots if s.item and (s.x, s.y) in held]
-        # a press on one of several stacks picked keeps them all, to drag them together;
-        # let go without a drag, that one alone stays picked
+        # a press on one of several stacks picked drags them together
         group = (x, y) in held and len(stacks) > 1 and any((s.x, s.y) == (x, y) for s in stacks)
-        before = held if ctrl or group else set()
+        before = held if ctrl or (x, y) in held else set()
         self._ctrl_toggle = (x, y) if ctrl and (x, y) in before else None
-        self._group_press = (x, y) if group and not ctrl else None
         self._drag_many = [(s, self._ref(s)) for s in stacks] if group else None
         self.picks = before | {(x, y)}
         self._picks_where = self._picks_key()
@@ -1679,16 +1710,7 @@ class InventoriesPage(ttk.Frame):
         self.canvas.delete("ghost", "aim")
         picked, self._drag = self._drag, None
         toggle, self._ctrl_toggle = self._ctrl_toggle, None
-        alone, self._group_press = getattr(self, "_group_press", None), None
         many, self._drag_many = getattr(self, "_drag_many", None), None
-        if alone is not None and self.container is not None:
-            at = (self.canvas.canvasx(e.x), self.canvas.canvasy(e.y))
-            x0, y0 = getattr(self, "_pressed_at", at)
-            if abs(at[0] - x0) + abs(at[1] - y0) < 6:   # a click on one of several: it alone
-                self.picks = {alone}
-                self.draw()
-                self._show_slot()
-                return
         if toggle is not None and self.container is not None:
             at = (self.canvas.canvasx(e.x), self.canvas.canvasy(e.y))
             x0, y0 = getattr(self, "_pressed_at", at)
@@ -1743,14 +1765,15 @@ class InventoriesPage(ttk.Frame):
     def _drop_across(self, e, dragged, ref, place, many) -> None:
         """A technology or an archived package dropped on a slot of the owner's other
         inventory on this page: installed from its package, or packed, as Paste does it, but
-        moved (itemclip.move_across). Any other stack stays: it goes there by Move to."""
+        moved (itemclip.move_across; several picked, together: move_many_across). Any other
+        stack stays: it goes there by Move to."""
         hit = self._other_at(e)
         if hit is None or not (dragged.kind == "Technology"
                                or ie.tech_of(dragged.item, dragged.kind, self._data())):
             return
-        if (many and len(many) > 1) or holds(self.canvas, e, "ctrl"):
-            self.app.set_status("Drag one technology or package at a time to the other "
-                                "inventory; to copy it there, use Copy and Paste.")
+        if holds(self.canvas, e, "ctrl"):
+            self.app.set_status("A drag to the other inventory moves; to copy there, use Copy "
+                                "and Paste.")
             return
         inv, top = hit
         step = self.cell + GAP
@@ -1758,9 +1781,18 @@ class InventoriesPage(ttk.Frame):
         y = int((self.canvas.canvasy(e.y) - top) // step)
         where = tuple(inv.where)
         dropped = time.perf_counter()
-        if self._edit(lambda root: itemclip.move_across(root, ref, where, x, y, self._data()),
-                      place) is not None:
+        refs = [r for _s, r in many] if many and len(many) > 1 else []
+        stay: list[str] = []            # what the game does not pack: it stays
+
+        def make(root):
+            if refs:
+                stay[:] = itemclip.staying(root, refs, where, self._data())
+                return itemclip.move_many_across(root, refs, where, ref, x, y, self._data())
+            return itemclip.move_across(root, ref, where, x, y, self._data())
+        if self._edit(make, place) is not None:
             self._dropped = dropped
+            if stay:
+                self.app.set_status(itemclip.left_words(stay))
 
     # --- changes ------------------------------------------------------------------------
 
@@ -1840,8 +1872,7 @@ class InventoriesPage(ttk.Frame):
     def _context(self, e) -> None:
         if self.container is None:
             return
-        self._switch_at(e)              # another inventory of the page: chosen first
-        x, y = self._cell_at(e)
+        x, y = self._choose_at(e)       # another inventory of the page: chosen first
         if not self._inside(x, y):              # past the grid: no cell, no menu
             self._unpick()
             return
@@ -2210,6 +2241,34 @@ class InventoriesPage(ttk.Frame):
             cells.add(self._picked)
         return {cell for cell in cells if self._inside(*cell)}
 
+    def _keep_picked(self) -> None:
+        """Several stacks picked in the inventory shown are kept for when it is gone back to;
+        with fewer picked, none are."""
+        cells, key = self.picked_cells(), self._picks_key()
+        held = {(s.x, s.y): s.item for s in self.container.slots
+                if s.item and (s.x, s.y) in cells}
+        if len(held) > 1:
+            self._kept_picks[key] = held
+        else:
+            self._kept_picks.pop(key, None)
+
+    def _kept_in(self, inv) -> list[tuple[int, int]]:
+        """The cells kept picked in ``inv`` of the save shown, row by row: those that still hold
+        what they held."""
+        kept = self._kept_picks.get((self.shown, tuple(inv.where)), {})
+        return sorted(((s.x, s.y) for s in inv.slots
+                       if s.item and kept.get((s.x, s.y)) == s.item),
+                      key=lambda c: (c[1], c[0])) if kept else []
+
+    def _pick_again(self) -> None:
+        """Pick what was left picked in the inventory shown."""
+        cells = self._kept_in(self.container) if self.container is not None else []
+        if not cells:
+            return
+        self.picks, self._picks_where = set(cells), self._picks_key()
+        self._picked = cells[-1]
+        self.sel = next((s for s in self.container.slots if (s.x, s.y) == self._picked), None)
+
     def _items_clip(self):
         board = getattr(self.app, "clipboard", None)
         clip = board.clip if board is not None else None
@@ -2232,6 +2291,31 @@ class InventoriesPage(ttk.Frame):
             return "nothing is pasted into the grave"
         if not empty_only and self._picked is None:
             return "pick the cell to paste at"
+        return ""
+
+    def paste_check(self, clip) -> str | None:
+        """Whether ``clip`` goes in at the cell picked (clipboard.light): None with no cell
+        picked, "" when it does, else why not: as a paste refuses it (:meth:`_paste_why`), and
+        where its stacks would go, as the outlines mark them (Shift held: Shift+V's). Several
+        cells picked: from the one clicked last, where Ctrl+V pastes."""
+        c = self.container
+        if clip is None or c is None or self._picked is None:
+            return None
+        if clip.kind != itemclip.KIND:
+            page = clipboard.PAGES.get(clip.kind, "another page")
+            return (f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}: "
+                    f"paste {'them' if clip.kind == clipboard.ASSETS else 'it'} on {page}")
+        shift = bool(getattr(self, "_shift", False))
+        why = self._paste_why(shift)
+        if why:
+            return why
+        drawn = getattr(self, "_drawn_outlines", None)
+        cells = drawn[3] if drawn is not None and drawn[0] is c and drawn[1:3] == (
+            self._picked, shift) and drawn[3] is not None else self._preview(c)
+        for x, y, why in cells:
+            if why:
+                return f"column {x + 1}, row {y + 1} {why}" if why.startswith(("is ", "holds ")) \
+                    else why
         return ""
 
     def _copy_paste_entries(self, menu: tk.Menu, slot, at: tuple[int, int]) -> None:
@@ -2298,6 +2382,11 @@ class InventoriesPage(ttk.Frame):
         stacks); None when none show."""
         if self._paste_target(c) is None:
             return None
+        return self._preview(c)
+
+    def _preview(self, c) -> list:
+        """Where the stacks on the clipboard would go, pasted at the cell picked of ``c`` (Shift
+        held: where Shift+V puts them), each with why it cannot (itemclip.preview)."""
         data = self._data()
         return itemclip.preview(c, self._picked, self._items_clip().payload, data,
                                 most=self._most_in(c), option=self._option_of(c),
@@ -2437,6 +2526,7 @@ class InventoriesPage(ttk.Frame):
         # the dots where the paste built from the save as held puts the stacks
         # (the grid shown may be older), read once the edit is made
         made: list = []
+        left: list[str] = []            # what the game does not pack: left out
 
         def build(root):
             # the question says which version it is and, when it is known, the save's
@@ -2444,6 +2534,7 @@ class InventoriesPage(ttk.Frame):
                                           newer=newer, where=where) if fit else (clip.payload, "")
             edit = itemclip.paste(root, where, at, stacks, data,
                                   same_save=clip.place == place, empty_only=empty_only)
+            stacks, left[:] = itemclip.packable(ie.inventory(root, where), stacks, data)
             made[:] = [(CELL, *where, x, y) for x, y in itemclip.spots(
                 ie.inventory(root, where), at, stacks, empty_only)]
             if ask:
@@ -2452,7 +2543,8 @@ class InventoriesPage(ttk.Frame):
         # pasted from another save as held: its changes taken back take this back too
         # (as Ship slots' paste does)
         reads = (clip.place,) if clip.place is not None and clip.place != place else ()
-        self._edit(build, place, marks=_Later(made), reads=reads)
+        if self._edit(build, place, marks=_Later(made), reads=reads) is not None and left:
+            self.app.set_status(itemclip.left_words(left))
 
     def key_copy(self, event) -> str | None:
         """Ctrl+C: the stacks picked on the clipboard (a text box keeps its own)."""

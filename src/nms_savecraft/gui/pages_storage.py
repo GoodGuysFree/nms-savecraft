@@ -10,17 +10,23 @@ what a held change fetches back struck through, as the Assets page strikes what 
 out."""
 from __future__ import annotations
 
+import base64
+import logging
 import time
 import tkinter as tk
 from tkinter import ttk
 
-from .. import present, storage
+from .. import parkedpics, present, storage
 from . import actions, itemactions, listmenus
 from .scrolling import Scrolled
 from .waiting import waits
 from .widgets import (Card, Selectable, follows_sorting, make_sortable, px, scrolled_tree,
                       wrap_to)
 
+log = logging.getLogger(__name__)
+
+#: The widest a picture is shown on the card, and an item's icon, at 96 dpi.
+PICTURE_ROOM, ICON_ROOM = 250, 96
 #: The list's columns (id, heading, width at 96 dpi).
 COLUMNS = [("name", "Name", 180), ("kind", "Kind", 100), ("type", "Type", 120),
            ("cls", "Class", 46), ("save", "From save", 190), ("platform", "Platform", 70),
@@ -66,10 +72,23 @@ def _words(text: str) -> str:
 
 class Row:
     """One row of the list: a file in storage (``stored``), what a held change parks
-    (``details`` only), or a file left out of storage in Savecraft's own folder (``kept``)."""
+    (``details`` and its file's bytes, ``data``), or a file left out of storage in Savecraft's
+    own folder (``kept``)."""
 
-    def __init__(self, details: dict, stored=None, base: int | None = None, kept=None):
+    def __init__(self, details: dict, stored=None, base: int | None = None, kept=None,
+                 data: bytes | None = None):
         self.details, self.stored, self.base, self.kept = details, stored, base, kept
+        self.data = data
+
+    def shared(self):
+        """What its file holds, for its picture; None when that cannot be read."""
+        if self.stored is not None:
+            return self.stored.shared
+        try:
+            data = self.data if self.kept is None else self.kept.read_bytes()
+        except OSError:
+            return None
+        return storage.shared_in(data) if data else None
 
     def text(self, key: str) -> str:
         value = self.details.get(key)
@@ -230,7 +249,7 @@ class StoragePage(ttk.Frame):
         changes = list(held.changes) if held is not None else []
         leaving = {f.name for f in storage.fetches(changes)}
         rows = [Row(s.details, s) for s in found]
-        rows += [Row(p.details) for p in storage.parks(changes)]
+        rows += [Row(p.details, data=p.data) for p in storage.parks(changes)]
         # what is in no save and not in storage, kept only in Savecraft's own folder
         rows += [Row(doc.get("parked") if isinstance(doc.get("parked"), dict) else {},
                      kept=path) for path, doc in stranded]
@@ -336,10 +355,40 @@ class StoragePage(ttk.Frame):
 
     # --- the card -------------------------------------------------------------------------------
 
+    def _picture(self, row: Row, into: tk.Misc) -> None:
+        """What is parked as the Assets page shows it, an egg or a stack by its icon; nothing,
+        and no room kept, when the game data has no picture of it."""
+        from .pages_assets import INACCURATE, fitted
+        snap = self.snap if self.snap is not None else getattr(self.app, "snapshot", None)
+        data = getattr(snap, "data", None)
+        try:
+            shared = row.shared()
+            png = parkedpics.picture(data, shared)
+            if png:
+                image = fitted(tk.PhotoImage(master=self, data=base64.b64encode(png).decode(
+                    "ascii")), px(self, PICTURE_ROOM))
+            else:
+                item = parkedpics.item(data, shared)
+                image = self.app.icon(item.icon, px(self, ICON_ROOM)) if item is not None \
+                    else None
+        except Exception:  # noqa: BLE001 - a picture is extra: the card is made whole all the same
+            log.warning("a parked asset's picture failed", exc_info=True)
+            return
+        if image is None:
+            return
+        label = self.picture = tk.Label(into, image=image, borderwidth=0,
+                                        background=self.app.p.get("card", self.app.p["bg"]))
+        label.picture = image               # kept with the label, or Tk lets it go
+        label.pack(anchor="center", pady=(0, 8))
+        if png and row.kind in INACCURATE:
+            ttk.Label(into, text="May be inaccurate", style="Card.TLabel",
+                      foreground=self.app.p["danger"]).pack(anchor="center", pady=(0, 8))
+
     def _show_card(self) -> None:
         into = self.card
         for w in into.winfo_children():
             w.destroy()
+        self.picture = None
         into.ruler = ttk.Frame(into, style="Card.TFrame", width=px(self, 260), height=1)
         into.ruler.pack(side="bottom", fill="x")
         row = self.selected()
@@ -358,6 +407,7 @@ class StoragePage(ttk.Frame):
         if sub.strip():
             Selectable(into, self.app, sub, px(self, 250), muted=True).pack(
                 anchor="w", fill="x", pady=(0, 8))
+        self._picture(row, into)
         facts = [("Kind", cells["kind"]), ("From save", cells["save"]),
                  *([("Inventory", row.text("inventory"))] if row.text("inventory") else []),
                  ("Platform", cells["platform"]), ("Game version", cells["version"]),

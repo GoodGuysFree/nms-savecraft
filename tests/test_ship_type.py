@@ -334,15 +334,16 @@ def test_a_built_hauler_back_on_its_own_type_gets_its_parts_seed_and_picture_bac
         seen["note"] = p["part_note"].cget("text")
         seen["seed_off"] = not p["seed"].instate(["!disabled"])
         seen["legacy_off"] = not p["legacy"].instate(["!disabled"])
-        p["change"].invoke()
+        seen["change_off"] = p["change"].instate(["disabled"])
+        p["cancel"].invoke()
     _drive(editor, steps)
-    got = editship.dialog(editor, s, "Swift", fab)
+    editship.dialog(editor, s, "Swift", fab)
     assert not any("special model" in v for v in seen["values"])
     assert seen["own"].startswith("Dropship")
     assert seen["switched"] and seen["back"] and seen["same_parts"]
     assert seen["note"].startswith("Its own parts")
     assert not seen["seed_off"] and seen["legacy_off"]     # its name seed stays open
-    assert got is None                  # nothing changed
+    assert seen["change_off"]           # nothing changed
 
 
 # --- a type that exists only in S class ---------------------------------------------------------

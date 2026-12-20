@@ -97,11 +97,12 @@ def _date(stamp: int | None) -> str:
 def draft_words(d, for_words: str = "") -> str:
     """A workshop draft in words: the parts the game shows (the game showed 3 where
     Savecraft said 173), then, when they differ, how many count toward the limit (the game's data:
-    the workshop's build grid counts too)."""
+    the workshop's hidden Auto-Power part counts too, and its build grid up to 7.15)."""
     shown = d.parts if d.shown is None else d.shown
     words = f"{shown:,} parts{for_words}"
     if shown != d.parts:
-        words += f" ({d.parts:,} count toward the limit, with the workshop's build grid)"
+        words += (f" ({d.parts:,} count toward the limit, with the workshop's own hidden "
+                  "parts)")
     return words + "."
 
 
@@ -1551,6 +1552,9 @@ class ShipSlotsPage(ttk.Frame):
             self.note.configure(text="An older version: copy from it; changes go to the live "
                                      "version")
         self.flow.lay_out()                     # a button's words may have changed
+        check = getattr(self.app, "clip_check_soon", None)
+        if check is not None:
+            check()                             # the clipboard line's colour
 
     @staticmethod
     def _clip_why(clip, kinds: tuple) -> str:
@@ -1559,6 +1563,40 @@ class ShipSlotsPage(ttk.Frame):
         if clip.kind not in kinds:
             return f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}"
         return ""
+
+    def _paste_whys(self, card: shipslots.Card | None, clip, live: bool) -> tuple[str, str]:
+        """Why Paste... and Paste design only... cannot be done on ``card`` ("" when they can):
+        into the slot chosen, or with none chosen into one it asks for (the question could
+        never show)."""
+        ia = itemactions
+        if not live:
+            return ia.OLDER, ia.OLDER
+        paste = (ia.ONLY_EMPTY if card is not None and card.asset is not None else
+                 ia.NO_EMPTY if card is None and not self._any(lambda c: c.asset is None)
+                 else self._clip_why(clip, ("ship", "corvette")))
+        paste_design = (ia.CORVETTES if card is not None and not card.corvette else
+                        ia.NO_CORVETTE if card is None and not self._any(lambda c: c.corvette)
+                        else self._clip_why(clip, ("corvette-design",)))
+        return paste, paste_design
+
+    def paste_check(self, clip) -> str | None:
+        """Whether ``clip`` goes into the slot chosen (clipboard.light): None with no slot
+        chosen, "" when it does, else why not, as Paste... and Paste design only... grey
+        themselves, and a design's slot as its paste refuses one (shipslots.refusal)."""
+        card = self._card_of(self.selected)
+        if clip is None or card is None:
+            return None
+        if clip.kind not in self.paste_kinds:
+            page = clipboard.PAGES.get(clip.kind, "another page")
+            return (f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}: "
+                    f"paste {'them' if clip.kind in ('items', clipboard.ASSETS) else 'it'} "
+                    f"on {page}")
+        paste, paste_design = self._paste_whys(card, clip, self.live())
+        if clip.kind != "corvette-design":
+            return paste
+        if paste_design or self.root is None:
+            return paste_design
+        return shipslots.refusal(self.root, card.slot, self.context) or ""
 
     def _slot_actions(self, card: shipslots.Card | None) -> dict[str, itemactions.Action]:
         """This page's own actions on ``card`` (None: no card chosen, as the bar has it), by
@@ -1575,17 +1613,7 @@ class ShipSlotsPage(ttk.Frame):
         whole = gone or (ia.UNLINKED if card.corvette and not card.designs else "")
         design = gone or (ia.CORVETTES if not card.corvette else
                           "" if card.designs else ia.UNLINKED)
-        # into the slot chosen, or with none chosen into one it asks for (the
-        # question could never show)
-        if not live:
-            paste = paste_design = ia.OLDER
-        else:
-            paste = (ia.ONLY_EMPTY if card is not None and card.asset is not None else
-                     ia.NO_EMPTY if card is None and not self._any(lambda c: c.asset is None)
-                     else self._clip_why(clip, ("ship", "corvette")))
-            paste_design = (ia.CORVETTES if card is not None and not card.corvette else
-                            ia.NO_CORVETTE if card is None and not self._any(lambda c: c.corvette)
-                            else self._clip_why(clip, ("corvette-design",)))
+        paste, paste_design = self._paste_whys(card, clip, live)
         own = self._own_elsewhere(slot) if card is not None and card.corvette else None
         back = older or gone or (ia.CORVETTES if not card.corvette else "" if own is not None
                                  else ia.IN_PLACE if card.designs else ia.NOT_FOUND)
@@ -2247,10 +2275,11 @@ class ShipSlotsPage(ttk.Frame):
                 return "break"
         clip = getattr(getattr(self.app, "clipboard", None), "clip", None)
         if clip is not None and clip.kind not in self.paste_kinds:     # side
-            # several assets: on the Assets page
-            page = "Assets" if clip.kind == clipboard.ASSETS else "Inventories"
+            # several assets: on the Assets page; a multi-tool on the Multi-tools page
+            page = clipboard.PAGES.get(clip.kind, "another page")
+            them = "them" if clip.kind in ("items", clipboard.ASSETS) else "it"
             self.app.set_status(f"The clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}"
-                                f": paste them on the {page} page.")
+                                f": paste {them} on {page}.")
             return "break"
         return None
 

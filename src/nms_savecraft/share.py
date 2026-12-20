@@ -948,23 +948,17 @@ def _own_teleporter(port: object, record: dict, node: object, allowed: dict) -> 
     return port
 
 
-def import_asset(shared: Shared, target: dict, context: str = "base", *,
-                 upgrade: bool = False, slot: int | None = None,
-                 newer: bool | None = False, data=None) -> Edit:
-    """The edit that puts the asset of a file into a free slot of the decoded save
-    ``target``. ``upgrade``: the file is of another game version than the save (writer.
-    file_fit), so its entry (and a ship's look, a companion's accessories, a corvette's
-    interior as a base file's) is put in this save's shape first (:func:`_upgraded`), and
-    when that changes it the user is asked (``Edit.ask``; ``newer``: the file's version is the
-    newer of the two, None when the save's is not known); a corvette's parts the game data
-    ``data`` does not know refuse it (copies.parts_refused). Then,
-    as for a file of this game version, it must have the shape this save keeps one in.
-    ``slot``: a ship's or a corvette's goes into that empty ship slot (the clipboard's paste);
-    a design left there is kept aside."""
+#: :func:`_checked`'s template when none is given: the free slot's entry the import goes into.
+_FREE = object()
+
+
+def _checked(shared: Shared, target: dict, context: str, upgrade: bool, chosen: int | None,
+             newer: bool | None, data, template: object = _FREE) -> tuple:
+    """The checks of :func:`import_asset` (not of a base), and what it puts in: (entry, look,
+    accessories, interior, the question to ask). ``template``: the empty entry an entry of
+    another game version takes its missing fields from (default: the free slot's it goes
+    into; the multi-tool rack gives its own empty record's tool)."""
     kind = shared.kind
-    chosen = slot
-    if kind == "base":
-        return _import_base(shared, target, context, upgrade, newer)
     what = copies.A[kind][2:]
     node = copies._node(target, psd_path(target, context))
     held = api.items(node, _LISTS[kind])
@@ -983,9 +977,11 @@ def import_asset(shared: Shared, target: dict, context: str = "base", *,
                             "be checked against one; copy a frigate in from another save first, "
                             "or get one in the game.")
     else:
-        slot = copies.slot_for(target, context, kind, chosen)[0] if (
-            upgrade or kind == "companion" or chosen is not None) else None
-        template = held[slot] if slot is not None and slot < len(held) else None
+        slot = None
+        if template is _FREE:
+            slot = copies.slot_for(target, context, kind, chosen)[0] if (
+                upgrade or kind == "companion" or chosen is not None) else None
+            template = held[slot] if slot is not None and slot < len(held) else None
     if kind == "companion":
         entry = _with_sender(entry, template)
     allowed = _allowed(target)
@@ -1074,6 +1070,41 @@ def import_asset(shared: Shared, target: dict, context: str = "base", *,
         why = _parts_problem(interior, "file's corvette interior")
         if why:
             raise EditError(why)
+    return entry, look, accessories, interior, ask
+
+
+def checked_entry(shared: Shared, target: dict, context: str, template: object, *,
+                  upgrade: bool = False, newer: bool | None = False, data=None) -> tuple[dict, str]:
+    """A multi-tool file's entry with every check :func:`import_asset` makes, fitted to the
+    save's shape from ``template`` (an empty entry of the save's) when ``upgrade``, for a place
+    of the save's other than a free slot (the multi-tool rack, toolrack.put): (the entry, the
+    question to ask first, "" when none). Raises ``EditError``."""
+    if shared.kind != "multitool":
+        raise EditError("That cannot be pasted here.")
+    entry, _look, _acc, _interior, ask = _checked(shared, target, context, upgrade, None, newer,
+                                                  data, template)
+    return entry, ask
+
+
+def import_asset(shared: Shared, target: dict, context: str = "base", *,
+                 upgrade: bool = False, slot: int | None = None,
+                 newer: bool | None = False, data=None) -> Edit:
+    """The edit that puts the asset of a file into a free slot of the decoded save
+    ``target``. ``upgrade``: the file is of another game version than the save (writer.
+    file_fit), so its entry (and a ship's look, a companion's accessories, a corvette's
+    interior as a base file's) is put in this save's shape first (:func:`_upgraded`), and
+    when that changes it the user is asked (``Edit.ask``; ``newer``: the file's version is the
+    newer of the two, None when the save's is not known); a corvette's parts the game data
+    ``data`` does not know refuse it (copies.parts_refused). Then,
+    as for a file of this game version, it must have the shape this save keeps one in.
+    ``slot``: a ship's or a corvette's goes into that empty ship slot (the clipboard's paste);
+    a design left there is kept aside."""
+    kind = shared.kind
+    chosen = slot
+    if kind == "base":
+        return _import_base(shared, target, context, upgrade, newer)
+    entry, look, accessories, interior, ask = _checked(shared, target, context, upgrade, chosen,
+                                                       newer, data)
     label = f"'{shared.name}'" if shared.name else copies.A[kind]
     if kind == "frigate":
         made = copies.place_frigate(target, entry, f"put {label} in from a file", context)

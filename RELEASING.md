@@ -130,8 +130,8 @@ uv run python tools/release.py fresh-kits --core-tag <core tag> --core-wheel <co
 Both at once (a build opens no window):
 
 - **fresh**: clones the checked-out branch from this checkout and the core from `../NMSVault`
-  at `<core tag>` into a temp folder, with user folders of its own, and runs the suite there
-  without game data, as a new contributor would. It must pass.
+  at `<core tag>` into a folder beside this checkout (`<checkout>-fresh`, emptied
+  first), with user folders of its own, and runs the suite there without game data, as a new contributor would. It must pass.
 - **kits**: makes the release commit on `main`: the tested tree, with main's last release as
   its parent and the release's highlights as its message (main is not checked out). From it,
   in a temporary worktree beside this checkout, it builds the Windows kit
@@ -177,6 +177,11 @@ gh release upload v<version> -R GoodGuysFree/nms-savecraft <each kit, the update
 gh release view v<version> -R GoodGuysFree/nms-savecraft --json assets --jq ".assets[] | .name + \"  \" + .digest"
 gh release edit v<version> -R GoodGuysFree/nms-savecraft --draft=false --latest
 ```
+
+The repository has immutable releases turned on: once a release is published, its files and
+its tag can no longer be changed or added to. So every file, the update kits included, is
+uploaded while the release is still a draft, and checked by its digest before it is published.
+A mistake found after publishing is fixed by a new version.
 
 The tag is pushed before the release is made (creating a release together with a new tag has
 failed on GitHub's side before). The Windows zip must be the only `.zip` in the release:

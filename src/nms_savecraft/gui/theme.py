@@ -35,6 +35,9 @@ PALETTES = {
         "locked": "#a3237a",
         "heading_line": "#a3a3a3",    # the line between two column headings
         "status_fg": "#5f5f5f",       # the status line: 5.1:1 on status_bg (muted was 4.3:1)
+        # the clipboard line when what is selected takes the clip, or not: 5.1:1 and 5.9:1 on
+        # status_bg (ok was 4.3:1)
+        "status_ok": "#1a6e2e", "status_bad": "#b00020",
         "update_bg": "#ffd75e",       # the newer-version bar: a yellow band, words 12.5:1
     },
     "dark": {
@@ -59,6 +62,7 @@ PALETTES = {
         "locked": "#f08ccf",          # 7.7:1 on the card
         "heading_line": "#666666",
         "status_fg": "#9a9a9a",       # 6.1:1 on status_bg
+        "status_ok": "#5fd58a", "status_bad": "#ff7b7b",     # 9.3:1 and 6.9:1 on status_bg
         "update_bg": "#e0a030",       # an amber band (grey was all but unseen), words 7.7:1
     },
 }
@@ -276,6 +280,11 @@ def apply(root: tk.Misc, name: str) -> dict:
     style.configure("Top.TLabel", background=p["status_bg"])
     style.configure("Status.TLabel", background=p["status_bg"], foreground=p["status_fg"],
                     padding=(8, 2))
+    # the clipboard line: green when what is selected takes the clip, red when not
+    style.configure("ClipOk.Status.TLabel", background=p["status_bg"],
+                    foreground=p["status_ok"], padding=(8, 2))
+    style.configure("ClipBad.Status.TLabel", background=p["status_bg"],
+                    foreground=p["status_bad"], padding=(8, 2))
     # a tick box keeps the page's colours under the mouse, pressed and greyed, and its box is a
     # field of the look (clam's light highlight made the Learn window "impossible
     # to read in dark mode")

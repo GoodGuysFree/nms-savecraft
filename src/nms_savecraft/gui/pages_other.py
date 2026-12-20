@@ -16,14 +16,15 @@ from tkinter import ttk
 
 from nms_save_vault.core import api
 
-from .. import construction, copies, gamedata, goto, history, present, travel, updates, writer
+from .. import clipboard, construction, copies, gamedata, goto, history, present, saveclip, travel, updates
+from .. import writer
 from .. import rawview as savekeys
 from . import messagebox
 from . import actions, dots, listmenus, rawview, savelist
 from .waiting import wait_cursor, waits
-from .widgets import (bind_context, RELEASE_SORTS, FlowBar, cell_tips, centre_over, closes_on_escape,
-                      cropped, follows_sorting, key_words, make_sortable, popup, px, scrolled_tree,
-                      wrap_to)
+from .widgets import (bind_context, RELEASE_SORTS, FlowBar, bind_letters, cell_tips, centre_over,
+                      closes_on_escape, copies_rows, cropped, follows_sorting, key_words,
+                      make_sortable, popup, px, scrolled_tree, types_in, wrap_to)
 
 log = logging.getLogger(__name__)
 
@@ -96,9 +97,14 @@ class SavesPage(ttk.Frame):
         self.pilot_btn = ttk.Button(flow, text="Unlock a pilot slot", command=self._unlock_pilot)
         # "Flag + say what's missing"
         self.purple_btn = ttk.Button(flow, text=UNLOCK_PURPLE, command=self._unlock_purple)
+        # a whole save's clip (saveclip): copied from one save, pasted into the saves selected
+        self.clip_copy_btn = ttk.Button(flow, text=actions.SAVE_COPY, command=self.copy_clip)
+        self.clip_paste_btn = ttk.Button(flow, text=actions.SAVE_PASTE, command=self.paste_clip)
+        self.clip_to_btn = ttk.Button(flow, text=actions.SAVE_COPY_TO, command=self._copy_to)
         groups = ((self.rename_btn, self.title_btn, self.money_btn, self.unstuck_btn,
                    self.planet_btn),
                   (self.learn_btn, self.settlement_btn, self.raw_btn),
+                  (self.clip_copy_btn, self.clip_paste_btn, self.clip_to_btn),
                   (self.duplicate_btn, self.mission_btn, self.pilot_btn, self.purple_btn))
         for group in groups:
             for n, b in enumerate(group):
@@ -116,9 +122,16 @@ class SavesPage(ttk.Frame):
         self.on_read_only()
         tf, self.tree = scrolled_tree(self, cols, show_tree=True, height=24)   # the dot's column
         tf.pack(fill="both", expand=True, pady=(8, 0))
+        # Ctrl+C copies the rows selected, as every list does (what is selected); Ctrl+V pastes a
+        # whole-save clip into every save selected (a text box keeps its own)
+        copies_rows(self.tree)
+        bind_letters(self, app.bind_all, {"<Control-v>": self.key_paste, "<Control-V>": self.key_paste})
+        app.clipboard.listen(self._buttons)
         self.sorter = make_sortable(self.tree, modes={"version": RELEASE_SORTS})
         follows_sorting(clear_sort, self.tree)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._buttons(), add="+")
+        # the clipboard line coloured for the saves selected (paste_check)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.app.clip_check_soon(), add="+")
         # one save selected is the save picked: the pages with a save box follow it
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._picked(), add="+")
         self.tree.bind("<ButtonRelease-1>", self._clicked, add="+")
@@ -185,7 +198,51 @@ class SavesPage(ttk.Frame):
         itemactions.tip(self.purple_btn, has)
         self.money_btn.state(["!disabled"] if n and changes else ["disabled"])
         self.raw_btn.state(["!disabled"] if n == 1 else ["disabled"])
+        self._clip_state(n, changes)
         self._learn_state()
+
+    def _clip_state(self, n: int, changes: bool) -> None:
+        """Copy (and Copy to other saves...) take one save; Paste one or more, while the
+        clipboard holds a whole save's clip, greyed saying why."""
+        from . import itemactions
+        self.clip_copy_btn.state(["!disabled"] if n == 1 else ["disabled"])
+        self.clip_to_btn.state(["!disabled"] if n == 1 and changes else ["disabled"])
+        why = self.paste_why(n)
+        clip = self.app.clipboard.clip
+        if not why and clip is not None and clip.kind == clipboard.ASSETS:
+            why = "assets copied: Ctrl+V pastes them into the saves selected"
+        self.clip_paste_btn.state(["!disabled"] if changes and not why else ["disabled"])
+        itemactions.tip(self.clip_paste_btn, why)
+
+    def paste_why(self, n: int | None = None) -> str:
+        """Why the clipboard cannot be pasted into the saves selected here ("" when it can):
+        it holds no whole save's clip, or no save is selected. The clipboard line's colour
+        may ask this page so too."""
+        from . import itemactions
+        clip = self.app.clipboard.clip
+        if clip is None:
+            return itemactions.CLIP_EMPTY
+        if clip.kind not in (saveclip.KIND, clipboard.ASSETS):
+            return "the clipboard holds nothing that goes into whole saves"
+        if n is None:
+            n = len([i for i in self.tree.selection() if i in self.rows])
+        return "" if n else "select one save or more"
+
+    def paste_check(self, clip) -> str | None:
+        """Whether ``clip`` can be pasted into the saves selected here, for the clipboard
+        line's colour: None (no colour) with no clip or no save selected, "" when it can, else
+        why not. Only what is known without reading the saves: a save may still be left out
+        when the paste reads it."""
+        if clip is None:
+            return None
+        n = len([i for i in self.tree.selection() if i in self.rows])
+        if not n:
+            return None
+        if self.app.read_only:
+            return "No Man's Sky is running"
+        if clip.kind not in (saveclip.KIND, clipboard.ASSETS):
+            return "the clipboard holds nothing that goes into whole saves"
+        return ""
 
     def _learn_state(self) -> None:
         """Learn from another save... takes exactly one save (The button
@@ -304,6 +361,50 @@ class SavesPage(ttk.Frame):
             return actions.run_edit(self.app, row.place, travel.unlock_purple,
                                     title="Unlock purple systems")
         return None
+
+    def _typing(self, widget) -> bool:
+        """Whether a key goes to a text box (its own copy and paste), another window or another
+        page."""
+        top = getattr(widget, "winfo_toplevel", None)
+        return getattr(self.app, "current", "") != "saves" or top is None \
+            or top() is not self.app or types_in(widget)
+
+    def key_paste(self, event) -> str | None:
+        """Ctrl+V: the clipboard's whole-save clip into every save selected."""
+        if self._typing(event.widget):
+            return None
+        self.paste_clip()
+        return "break"
+
+    def copy_clip(self):
+        """The one save selected's clip (its title and banner) on the clipboard."""
+        row = self._selected()
+        if row is not None:
+            return actions.copy_save_clip(self.app, row.place)
+        return None
+
+    def paste_clip(self) -> int:
+        """The clipboard's whole-save clip pasted into every save selected, each its own
+        change; refused, saying why, when it cannot be."""
+        if self.app.read_only:
+            self.app.set_status("Close No Man's Sky to change anything.")
+            return 0
+        why = self.paste_why()
+        if why:
+            self.app.set_status(f"Nothing pasted: {why}.")
+            return 0
+        rows = self._all_selected()
+        clip = self.app.clipboard.clip
+        if clip.kind == clipboard.ASSETS:       # assets copied on the Assets page
+            return actions.paste_many_saves(self.app, list(clip.payload),
+                                            [r.place for r in rows])
+        return actions.paste_save_clip(self.app, clip, [r.place for r in rows])
+
+    def _copy_to(self) -> int:
+        row = self._selected()
+        if row is not None:
+            return actions.copy_save_to(self.app, row.place)
+        return 0
 
     def _all_selected(self) -> list:
         """Every save selected (several at once with Ctrl or Shift: job 18)."""
@@ -1133,9 +1234,12 @@ class BeforeWindow(tk.Toplevel):
                   else "back from an earlier version")
         names = actions.tech_names(self.app)
         place = self.live_save.place
+        game = actions.back_into(self.app, place, [d.before for d in back], parent=self)
+        if game is None:
+            return
         for d in back:
             actions.run_edit(self.app, place, lambda target, a=d.before: copies.copy_asset(
-                source, a, target, whence=whence, names=names))
+                source, a, target, game or a.context, whence=whence, names=names))
         left = len(picked) - len(back)
         if left:
             self.app.set_status(f"{left} of those cannot be brought back from here (what came "
@@ -1744,6 +1848,10 @@ class HistoryPage(ttk.Frame):
                 f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(older.saved_at))}"
                 if older.saved_at else "back from an earlier version")
         asset = change.before
+        game = actions.back_into(self.app, live_save.place, [asset], parent=self)
+        if game is None:
+            return
         actions.run_edit(self.app, live_save.place,
-                         lambda target: copies.copy_asset(source, asset, target, whence=when,
+                         lambda target: copies.copy_asset(source, asset, target,
+                                                          game or asset.context, whence=when,
                                                           names=actions.tech_names(self.app)))

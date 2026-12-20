@@ -345,6 +345,10 @@ SPOTS: tuple[Spot, ...] = (
       ("rack", "store", "multitool storage"), "@view_box", "a multi-tool"),
     S("Take out", "take a stored multi-tool out of the rack", "multitools",
       ("rack", "unstore")),
+    S("Copy to clipboard", "copy a multi-tool to paste it elsewhere", "multitools",
+      ("copy multi-tool", "copy multitool", "clipboard", "ctrl+c")),
+    S("Paste...", "paste the multi-tool on the clipboard into an empty slot", "multitools",
+      ("paste multi-tool", "paste multitool", "ctrl+v")),
     #  (untested in game)
     S("Make translucent", "make a Voltaic Staff see-through, an orange hologram", "multitools",
       ("translucent", "transparent", "see-through", "hologram", "staff", "voltaic", "ghost",

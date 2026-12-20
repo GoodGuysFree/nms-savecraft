@@ -908,7 +908,25 @@ def dialog(app, ship: shipeditor.Ship, name: str, data) -> shipeditor.Wanted | N
             # no note for a value below its seed's roll (written as the roll) or outside the
             # game's range (asked at Change): "Remove this ... it looks terrible"
             warn.configure(text="")
+        mark()
         return fine
+
+    def anything_new() -> bool:
+        """Whether Change would change anything: a choice that differs from the ship, or
+        something typed that cannot be taken (Change says why)."""
+        try:
+            if state["fabricate"] or seed_of_box() != state["seed"]:
+                return True             # parts still to choose: said; a seed typed just now
+            return shipeditor.changed(ship, wanted_now())
+        except (ValueError, TypeError):
+            return True
+
+    def mark() -> None:
+        """Change greyed while nothing differs from the ship as it is."""
+        button = parts.get("change")    # not made yet while the window is being laid out
+        if button is None or state.get("closed") or state.get("refreshing"):
+            return
+        button.state(["!disabled"] if anything_new() else ["disabled"])
 
     def show_colours() -> None:
         """The colours offered as the ship looks now: a swatch each, chosen with a click."""
@@ -1159,6 +1177,7 @@ def dialog(app, ship: shipeditor.Ship, name: str, data) -> shipeditor.Wanted | N
             draw()
         finally:
             state["refreshing"] = False
+        mark()
 
     changed_look = refresh
 
@@ -1243,6 +1262,8 @@ def dialog(app, ship: shipeditor.Ship, name: str, data) -> shipeditor.Wanted | N
         except ValueError as exc:
             status.configure(text=str(exc))
             return
+        finally:
+            mark()
         if state["job"] is not None:
             try:
                 app.after_cancel(state["job"])
@@ -1336,18 +1357,20 @@ def dialog(app, ship: shipeditor.Ship, name: str, data) -> shipeditor.Wanted | N
         if isinstance(held, ttk.Button):
             held.invoke()
         else:
-            change()
+            ok.invoke()                 # greyed with nothing changed: nothing happens
         return "break"
     win.bind("<Return>", enter)
     win.bind("<KP_Enter>", enter)
     parts["enter"] = enter
     fill_stats(ship)
-    name_var.trace_add("write", lambda *_a: (show_name(), show_seed_note()))
+    name_var.trace_add("write", lambda *_a: (show_name(), show_seed_note(), mark()))
+    for var in (legacy, current, repair):
+        var.trace_add("write", lambda *_a: mark())
     class_box.bind("<<ComboboxSelected>>", refresh)
     paint_box.bind("<<ComboboxSelected>>", paint_picked)
     type_box.bind("<<ComboboxSelected>>", type_chosen)
     for var, _spin, _note in sizes.values():
-        var.trace_add("write", lambda *_a: show_slots())
+        var.trace_add("write", lambda *_a: (show_slots(), mark()))
     if not parts_why:
         build_pickers(ship.kind_type, state["own_parts"])
     refresh()

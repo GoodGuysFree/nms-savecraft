@@ -136,6 +136,16 @@ def _scale(full: int, size: int, grow: bool = False) -> tuple[int, int]:
     return best
 
 
+def clip_tip(state: str, why: str) -> str:
+    """The clipboard line's words on the mouse: why what is selected takes it not (a sentence
+    as said, a reason after "Not pasted here:"), that it does, or none."""
+    if state == clipboard.REFUSED:
+        return why if why[:1].isupper() and why.endswith(".") else f"Not pasted here: {why}."
+    if state == clipboard.FITS:     # a quick check: the paste itself checks the save again
+        return "What is selected takes it, as far as Savecraft can tell before the paste."
+    return ""
+
+
 class App(tk.Tk):
     def __init__(self, *, settings: config.Settings | None = None, folders: list[Path] | None = None,
                  vault_root: Path | None = None, cache_dir: Path | None = None,
@@ -188,6 +198,8 @@ class App(tk.Tk):
         self.clipboard = clipboard.Clipboard()
         self.clip_text = tk.StringVar(value=self.clipboard.describe())
         self.clipboard.listen(lambda: self.clip_text.set(self.clipboard.describe()))
+        self._clip_job: str | None = None       # the clipboard line's colour, asked for
+        self.clip_light: tuple[str, str] = (clipboard.NEUTRAL, "")
         self._picked_save = None        # the save picked last, followed by the save boxes
         self.pages: dict[str, ttk.Frame] = {}
         self.current = ""
@@ -344,7 +356,10 @@ class App(tk.Tk):
         # greyed while there is nothing to clear
         self.clipboard.listen(self._clip_clear_state)
         self._clip_clear_state()
-        ttk.Label(status, textvariable=self.clip_text, style="Status.TLabel").pack(side="right")
+        self.clip_label = ttk.Label(status, textvariable=self.clip_text, style="Status.TLabel")
+        self.clip_label.pack(side="right")
+        # green when what is selected takes the clip, red (why on the mouse) when not
+        self.clipboard.listen(self.clip_check_soon)
 
         self.banner = ttk.Label(self, style="Later.TLabel", anchor="w",
                                 text="Read-only mode: No Man's Sky is running (or Savecraft cannot "
@@ -464,6 +479,7 @@ class App(tk.Tk):
         self._mark_nav()
         if hasattr(page, "on_show"):
             page.on_show()
+        self.clip_check_soon()
         # how to use it, the first time
         from . import pagehelp
         pagehelp.after_show(self, key)
@@ -942,6 +958,7 @@ class App(tk.Tk):
             failed = [key for key, page in self.pages.items()
                       if not self._deliver(page, value)]
         self.set_status()
+        self.clip_check_soon()                  # what a paste goes into may have changed
         if not self._offered:
             self.after_idle(self._offer_stopped)
         self._note_other_load(earlier, value)
@@ -1236,6 +1253,7 @@ class App(tk.Tk):
                 told, self._untold = self._untold, []
                 self.when_free(lambda: messagebox.showinfo("Changes taken back", "\n\n".join(told),
                                                            parent=self))
+            self.clip_check_soon()                  # nothing is pasted while it runs
             for page in self.pages.values():       # every change switches off, or back on
                 if hasattr(page, "on_read_only"):
                     try:
@@ -1344,6 +1362,36 @@ class App(tk.Tk):
                          if kept and storage.key_of(s.place) == kept), None)
         return getattr(self, "_picked_save", None)
 
+    def clip_check_soon(self) -> None:
+        """The clipboard line coloured again once the window is idle (one check for many
+        asks: a selection, a page shown, a read, the clipboard changed)."""
+        if self._clip_job is None:
+            try:
+                self._clip_job = self.after_idle(self._clip_check)
+            except tk.TclError:                 # the window is going
+                pass
+
+    def _clip_check(self) -> None:
+        """The clipboard line in green when what is selected on the page shown takes the clip,
+        in red when not, why on the mouse (clipboard.light); as it was with nothing to say."""
+        self._clip_job = None
+        clip = self.clipboard.clip
+        page = self.pages.get(self.current)
+        check = getattr(page, "paste_check", None)
+        target = check(clip) if clip is not None and check is not None else None
+        state, why = clipboard.light(
+            clip, target, lambda: self.clipboard.fit_why(self.settings.game_data_dir),
+            bool(getattr(self, "read_only", False)))
+        self.clip_light = (state, why)
+        label = getattr(self, "clip_label", None)
+        if label is None:
+            return
+        label.configure(style={clipboard.FITS: "ClipOk.Status.TLabel",
+                               clipboard.REFUSED: "ClipBad.Status.TLabel"}.get(
+                                   state, "Status.TLabel"))
+        from . import itemactions
+        itemactions.tip(label, clip_tip(state, why))
+
     def _clip_clear_state(self) -> None:
         clip = self.clipboard.clip
         self.clip_clear.state(["disabled"] if clip is None else ["!disabled"])
@@ -1382,6 +1430,10 @@ class App(tk.Tk):
             self.step()                 # Back returns to where you were
             self.pick_save(place)
             self.show("shipslots", record=False).show_origin(*origin[1:])
+        elif kind == "multitools":          # a carried or a stored multi-tool
+            self.step()
+            self.pick_save(place)
+            self.show("multitools", record=False).show_origin(origin[2])
         elif kind == "asset":
             # the asset copied, by its key: never another that took its place since
             # (the ships of two slots swapped, Show me chose the other)

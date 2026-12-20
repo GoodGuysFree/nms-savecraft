@@ -518,3 +518,31 @@ def test_room_is_counted_as_a_copy_finds_its_places():
     assert copies.room_count(root, "base", "corvette") == 1
     assert copies.room_count(root, "base", "pilot") == 2
     assert copies.room_count(root, "base", "companion") == 2
+
+
+# --- pasted into several saves from the Saves page ----------------------------------------------
+
+def test_assets_on_the_clipboard_go_into_every_save_selected_on_the_saves_page(world):
+    """Ctrl+V on the Saves page with several saves selected: the assets copied on the Assets
+    page into each, one held change an asset; a save without room for them is left out and
+    named."""
+    w = world.window
+    page = _page(w)
+    chosen = _select(page, "Spare A")
+    assert page.copy_to_clipboard(chosen) is not None
+    saves = w.show("saves")
+    saves.tree.selection_set([i for i, r in saves.rows.items()
+                              if r.name in ("Bravo", "Crowded", "Delta")])
+    saves._buttons()
+    assert saves.clip_paste_btn.instate(["disabled"])        # the title and banner's button
+    assert saves.paste_check(w.clipboard.clip) == ""
+    n = saves.paste_clip()
+    assert n == 2, (world.told, world.asked, w.status_text.get() if hasattr(w, "status_text") else "", [c.what for c in w.held.changes])
+    assert len(w.held.changes) == 2
+    assert any("Crowded" in t and "Left out" in t for t in world.told)
+    applied(w)
+    names = {n: sorted(a.name for a in api.assets_of(api.read_member(
+        api.scan_save_dir(world.live).slots[n].newest).root) if a.kind == "multitool")
+        for n in (2, 3, 4)}
+    assert names == {2: ["Main tool", "Spare A"], 3: ["Main tool", "Other", "Third"],
+                     4: ["Main tool", "Spare A"]}

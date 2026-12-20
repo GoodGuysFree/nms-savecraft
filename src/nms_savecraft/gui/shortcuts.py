@@ -15,8 +15,10 @@ SEARCH = "The search box (top right)"
 LISTS = "Lists and tables"
 CARDS = "Cards (Ship slots, Multi-tools, Eggs/Companions)"
 ASSETS = "Assets"
+SAVES = "Saves"
 INVENTORIES = "Inventories"
 SHIP_SLOTS = "Ship slots"
+MULTI_TOOLS = "Multi-tools"
 OTHER_PAGES = "Find items, History, Unlocks, the Raw view"
 DIALOGS = "Dialogs and message boxes"
 
@@ -62,6 +64,8 @@ SHORTCUTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (CARDS, "Shift+F10, or the Menu key", "Its right-click menu", ()),
     (ASSETS, "Ctrl+C, Ctrl+V", "Copy the assets selected; paste them into the save of the row "
      "selected", ("<Control-v>", "<Control-V>")),
+    (SAVES, "Ctrl+V", "Paste a title and banner copied (Copy title and banner), or assets copied "
+     "on Assets, into every save selected", ()),
     (INVENTORIES, "Arrows", "Select the slot beside the one selected", ()),
     (INVENTORIES, "Shift+arrows, Ctrl+arrows, Ctrl+Space", "Select one more; move alone; select "
      "or let go the one there", ()),
@@ -75,6 +79,8 @@ SHORTCUTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (SHIP_SLOTS, "Ctrl+C, Ctrl+V", "Copy the ship selected (or the design chosen); paste it",
      ()),
     (SHIP_SLOTS, "Del", "Remove the design chosen in the side panel (after a question)", ()),
+    (MULTI_TOOLS, "Ctrl+C, Ctrl+V", "Copy the multi-tool selected (carried or stored); paste "
+     "it, with an empty slot selected", ()),
     (OTHER_PAGES, "Enter, Escape", "Find items: search; clear the search", ()),
     (OTHER_PAGES, "Escape", "History: stop Compare to...", ()),
     (OTHER_PAGES, "Ctrl+A", "Unlocks: select every row", ("<Control-a>", "<Control-A>")),

@@ -417,8 +417,8 @@ def test_a_message_box_s_words_are_selected_and_copied(app):  # noqa: F811
 # --- the app -----------------------------------------------------------------------------------
 
 def test_the_app_s_lists_and_labels(app):  # noqa: F811
-    """A sample of the pages: every list copies its rows, a note's words select; Assets' and
-    Inventories' Ctrl+C stays theirs."""
+    """A sample of the pages: every list copies its rows, a note's words select; Assets',
+    Inventories' Ctrl+C stays theirs; Saves' copies its rows (Ctrl+V pastes a save's clip)."""
     for key in ("assets", "saves", "history", "changes", "rewards", "storage", "items",
                 "inventories"):
         page = app.show(key)

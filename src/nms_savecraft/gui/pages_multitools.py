@@ -4,8 +4,11 @@ base)"). One game of a save (a save holding a main game and an expedition: the o
 choice shows): the multi-tools it carries (its six slots) and the ones stored in its racks (one
 list of 18 every rack shares), each drawn as the game draws it.
 Store in the rack, Take out and Delete... act on the rack; a carried tool's menu and the bar
-below hold everything the Assets page offers for a multi-tool. Pictures are drawn one at a
-time, so the window answers while they come."""
+below hold everything the Assets page offers for a multi-tool. Copy to clipboard (Ctrl+C) takes
+a carried or a stored multi-tool; Paste... (Ctrl+V) puts it into an empty slot of the save shown,
+as Import from a file puts one in, or with the rack chosen (a stored tool or its empty tile) into
+the rack, as Store in the rack puts one there. Pictures are drawn one at a time, so the window
+answers while they come."""
 from __future__ import annotations
 
 import base64
@@ -16,11 +19,13 @@ from tkinter import ttk
 
 from nms_save_vault.core import api
 
-from .. import edits, multitools, pictures, present, saveindex, toolrack, upgrades, writer
-from . import actions, dots, itemactions, savelist
+from .. import (clipboard, edits, multitools, pictures, present, saveindex, toolrack, upgrades,
+               writer)
+from . import actions, dots, itemactions, messagebox, savelist
 from .gamechoice import GameChoice, PickedGames, both_games, game_for, note_words
 from .scrolling import Scrolled
-from .widgets import bind_context, FlowBar, card_keys, follow_save, popup, px, wrap_to
+from .widgets import (bind_context, bind_letters, FlowBar, card_keys, follow_save, popup, px,
+                      types_in, wrap_to)
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +42,11 @@ NO_RACK = ("No multi-tool rack built in this save: build one at a base, on the f
 STORE = "Store in the rack"
 TAKE_OUT = "Take out"
 DELETE = "Delete..."
+#: Copy and paste, worded as on the Ship slots page.
+COPY = "Copy to clipboard"
+PASTE = "Paste..."
+#: Why Paste... is greyed with no empty carried slot chosen.
+CHOOSE_EMPTY = "choose an empty slot"
 #: What the rack's heading says of its store, by the game shown.
 RACK_NOTES = {game: (
     f"One store, shared by every multi-tool rack of {words}: a rack built on any base, the "
@@ -46,6 +56,8 @@ RACK_NOTES = {game: (
         ("expedition", "the expedition", "the main game"))}
 #: Why the rack's buttons are greyed with nothing chosen there.
 CHOOSE_STORED = "choose a stored multi-tool"
+#: Why the rack's Paste... is greyed with nothing of the rack chosen.
+CHOOSE_RACK = "choose the rack's empty place or a stored multi-tool"
 CHOOSE_TOOL = "choose a multi-tool"
 CONTEXT = "base"
 #: A stored multi-tool's type as Savecraft says it (the save's WeaponClass names the game's
@@ -86,6 +98,7 @@ class MultitoolsPage(ttk.Frame):
         self.rack: toolrack.Rack | None = None
         self.selected: int | None = None        # the carried tool chosen (its slot)
         self.stored: int | None = None          # the stored tool chosen (its place)
+        self.drop_chosen = False                # the rack's empty tile chosen (a paste's place)
         self.rings: dict[tuple, tk.Frame] = {}  # ("tool", slot) / ("stored", at)
         self.rooms: dict[tuple, ttk.Label] = {}
         self.dots: dict[tuple, ttk.Label] = {}  # each tile's dot of a change held
@@ -101,6 +114,9 @@ class MultitoolsPage(ttk.Frame):
         self._gen = 0
         self._job: str | None = None
         self._build()
+        board = getattr(app, "clipboard", None)
+        if board is not None:
+            board.listen(self._clip_changed)
         self.bind("<Destroy>", lambda e: self._stop() if e.widget is self else None, add="+")
 
     def _stop(self) -> None:
@@ -166,7 +182,8 @@ class MultitoolsPage(ttk.Frame):
         self.rack_title = ttk.Label(line, text="Rack storage", font=self.app.f["bold"])
         self.rack_title.pack(side="left")
         self.rack_buttons: dict[str, ttk.Button] = {}
-        for text, command in ((DELETE, self.delete_stored), (TAKE_OUT, self.take_out)):
+        for text, command in ((DELETE, self.delete_stored), (TAKE_OUT, self.take_out),
+                              (PASTE, self.paste_rack), (COPY, self.copy_stored)):
             b = ttk.Button(line, text=text, command=command)
             b.pack(side="right", padx=(6, 0))
             self.rack_buttons[text] = b
@@ -178,6 +195,10 @@ class MultitoolsPage(ttk.Frame):
         self.no_rack = ttk.Label(g, style="Muted.TLabel", justify="left", text=NO_RACK,
                                  padding=(4, 16, 4, 2))
         wrap_to(self.no_rack, g, pad=px(self, 30), floor=px(self, 200))
+        # Ctrl+C and Ctrl+V while this page shows (a text box keeps its own)
+        bind_letters(self, self.app.bind_all, {
+            "<Control-c>": self.key_copy, "<Control-C>": self.key_copy,
+            "<Control-v>": self.key_paste, "<Control-V>": self.key_paste})
 
     # --- the save --------------------------------------------------------------------------
 
@@ -247,6 +268,11 @@ class MultitoolsPage(ttk.Frame):
         self.choose(selected)
         self.choose_stored(stored)
 
+    def show_origin(self, view: tuple) -> None:
+        """Show me: the save, its game and the multi-tool a clip was copied from (``view``)."""
+        self.filter.reveal(view[0])         # a save of a platform unticked here
+        self.restore(view)
+
     def on_held(self) -> None:
         if self.winfo_ismapped():
             self.read()
@@ -267,6 +293,7 @@ class MultitoolsPage(ttk.Frame):
         place = self.chosen()
         if place != self.shown:
             self.selected, self.stored, self._lists = None, None, None
+            self.drop_chosen = False
             self.view_box.canvas.yview_moveto(0.0)      # another save: from its top
         self.shown = place
         if place is None:
@@ -294,7 +321,7 @@ class MultitoolsPage(ttk.Frame):
         lists = (context, tuple(multitools._key(e) for e in entries),
                  tuple((r.name, r.model, r.seed) for r in rack.records))
         if lists != self._lists:        # the places shifted (a tool stored or taken out)
-            self.selected, self.stored = None, None
+            self.selected, self.stored, self.drop_chosen = None, None, False
         self._lists = lists
         self.root, self.entries, self.assets, self.rack = root, entries, assets, rack
         self.context = context
@@ -446,11 +473,15 @@ class MultitoolsPage(ttk.Frame):
         """The rack's "drop here" tile, after its tools while it has room
         ("should show a 'drop here' slot for drag-and-drop")."""
         frame, ring = self._tile(("drop",), row, column)
+        card_keys(ring, frame, self.choose_drop)
         ttk.Label(frame, text="Empty", font=self.app.f["bold"],
                   style="Muted.TLabel").pack(anchor="w")
         room = self._room(frame, ("drop",), DROP_TOOL)
         room.configure(wraplength=px(self, 130), justify="center")
         self.drop_tile = ring
+        for w in (frame, *_inside(frame)):     # chosen, it is where Paste... puts a tool
+            w.bind("<Button-1>", lambda e: self.choose_drop(), add="+")
+            bind_context(w, self._drop_menu, add="+")
 
     # --- drag and drop ----------------------------------------------------------------
 
@@ -606,6 +637,8 @@ class MultitoolsPage(ttk.Frame):
 
     def _mark(self) -> None:
         chosen = {("tool", self.selected), ("stored", self.stored)}
+        if self.drop_chosen:
+            chosen.add(("drop",))
         for key, ring in self.rings.items():
             colour = self.app.p["accent"] if key in chosen else self.app.p["border"]
             try:
@@ -616,16 +649,28 @@ class MultitoolsPage(ttk.Frame):
     def choose(self, slot: int | None) -> None:
         self.selected = slot if slot is not None and 0 <= slot < len(self.entries) else None
         if self.selected is not None:
-            self.stored = None              # one thing chosen on the page at a time
+            self.stored, self.drop_chosen = None, False     # one thing chosen at a time
         self._mark()
         self._states()
 
     def choose_stored(self, at: int | None) -> None:
         self.stored = at if at is not None and ("stored", at) in self.rings else None
         if self.stored is not None:
-            self.selected = None            # one thing chosen on the page at a time
+            self.selected, self.drop_chosen = None, False   # one thing chosen at a time
         self._mark()
         self._states()
+
+    def choose_drop(self) -> None:
+        """The rack's empty tile chosen: Paste... puts the copied tool into the rack."""
+        self.drop_chosen = ("drop",) in self.rings
+        if self.drop_chosen:
+            self.selected, self.stored = None, None
+        self._mark()
+        self._states()
+
+    def rack_chosen(self) -> bool:
+        """Whether the rack is what is chosen (a stored tool or its empty tile)."""
+        return self.stored is not None or self.drop_chosen
 
     def _copy_of(self, slot: int | None):
         """The carried tool ``slot`` as the Assets page lists it (what its actions act on);
@@ -664,7 +709,66 @@ class MultitoolsPage(ttk.Frame):
                        if a.text == itemactions.TRANSLUCENT and not a.why else a for a in group]
                       for group in groups]
         here = itemactions.import_here(self.app, self.chosen(), game=self.context)
-        return itemactions.beside_export([[self._store_action(slot)]] + groups, here)
+        return itemactions.beside_export([[self._store_action(slot)], self._clip_actions(slot)]
+                                         + groups, here)
+
+    def _clip_actions(self, slot: int | None) -> list[itemactions.Action]:
+        """Copy to clipboard and Paste... of carried slot ``slot`` (None: none chosen)."""
+        act = itemactions.Action
+        filled = slot is not None and self.assets.get(slot) is not None
+        copy_why = CHOOSE_TOOL if slot is None else "" if filled else itemactions.EMPTY
+        return [act(COPY, lambda: self.copy_selected(slot), copy_why),
+                act(PASTE, self.paste, self._paste_why(slot, self._clip()), True)]
+
+    def _clip(self):
+        return getattr(getattr(self.app, "clipboard", None), "clip", None)
+
+    def _paste_why(self, slot: int | None, clip) -> str:
+        """Why Paste... cannot be done into carried slot ``slot`` ("" when it can): an empty
+        slot chosen, a multi-tool on the clipboard, and a save that takes a change."""
+        entry = self.entries[slot] if slot is not None and 0 <= slot < len(self.entries) else None
+        if entry is None:
+            return CHOOSE_EMPTY
+        if multitools.filled(entry):
+            return itemactions.ONLY_EMPTY
+        if clip is None:
+            return itemactions.CLIP_EMPTY
+        if clip.kind != clipboard.MULTITOOL:
+            return f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}"
+        return actions.target_why(self.app, self.shown) if self.shown is not None else ""
+
+    def _rack_paste_why(self, clip) -> str:
+        """Why Paste... cannot put ``clip`` into the rack ("" when it can): a multi-tool on the
+        clipboard, a save with rack storage that has room (and no gap, which Savecraft leaves
+        alone), and a save that takes a change."""
+        if clip is None:
+            return itemactions.CLIP_EMPTY
+        if clip.kind != clipboard.MULTITOOL:
+            return f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}"
+        rack = self.rack
+        if rack is None or not rack.size:
+            return "this save has no rack storage"
+        if rack.gap:
+            return "the rack storage has an empty place between its multi-tools"
+        if rack.full:
+            return "the rack storage is full"
+        return actions.target_why(self.app, self.shown) if self.shown is not None else ""
+
+    def _target_paste_why(self, clip) -> str:
+        """Why Paste... cannot put ``clip`` where the page's choice is: the rack, else the
+        carried slot chosen."""
+        if self.rack_chosen():
+            return self._rack_paste_why(clip)
+        return self._paste_why(self.selected, clip)
+
+    def paste_check(self, clip) -> str | None:
+        """Whether ``clip`` goes where the page's choice is (clipboard.light): None with
+        nothing chosen, "" when it does, else why not, as Paste... greys itself: the carried
+        slot chosen, or the rack (a stored tool or its empty tile chosen)."""
+        if clip is None or self.root is None or (self.selected is None
+                                                 and not self.rack_chosen()):
+            return None
+        return self._target_paste_why(clip)
 
     def menu_entries(self, slot: int) -> list[tuple[str, object, bool]]:
         """The right-click menu of carried tool ``slot``: (label, command, enabled)."""
@@ -678,6 +782,10 @@ class MultitoolsPage(ttk.Frame):
 
     def _stored_menu(self, event, at: int) -> None:
         self.choose_stored(at)
+        self._popup(event, [self.rack_actions()])
+
+    def _drop_menu(self, event) -> None:
+        self.choose_drop()
         self._popup(event, [self.rack_actions()])
 
     def _popup(self, event, groups: list) -> None:
@@ -697,8 +805,11 @@ class MultitoolsPage(ttk.Frame):
         chosen = "" if self.stored is not None else CHOOSE_STORED
         room = "" if any(not multitools.filled(e) for e in self.entries) else \
             "six multi-tools carried already"
+        paste = self._rack_paste_why(self._clip()) if self.rack_chosen() else CHOOSE_RACK
         return [act(TAKE_OUT, self.take_out, chosen or room, True),
-                act(DELETE, self.delete_stored, chosen, True)]
+                act(DELETE, self.delete_stored, chosen, True),
+                act(COPY, self.copy_stored, chosen),
+                act(PASTE, self.paste_rack, paste, True)]
 
     def _bar_actions(self) -> list[itemactions.Action]:
         slot = self.selected
@@ -730,6 +841,16 @@ class MultitoolsPage(ttk.Frame):
         self.what.configure(text="" if slot is None else
                             f"Multi-tool {slot + 1}, {self.tool_name(slot) or 'empty'}:")
         self.flow.lay_out()
+        check = getattr(self.app, "clip_check_soon", None)
+        if check is not None:
+            check()                             # the clipboard line's colour
+
+    def _clip_changed(self) -> None:
+        try:
+            if self.winfo_exists():
+                self._states()
+        except tk.TclError:
+            pass
 
     def _open(self, slot: int) -> None:
         copy = self._copy_of(slot)
@@ -768,3 +889,145 @@ class MultitoolsPage(ttk.Frame):
         if j is not None:
             ctx = self.context
             self._hold(lambda root: toolrack.delete(root, j, ctx))
+
+    # --- copy and paste ----------------------------------------------------------------------
+
+    def _live(self):
+        """The save shown, as the saves read list it; None."""
+        live = getattr(self.snap, "live", None) if self.snap is not None else None
+        return next((s for s in (live.saves if live is not None else ()) if s.place == self.shown),
+                    None)
+
+    def _version(self) -> int:
+        info = getattr(getattr(self._live(), "member", None), "info", None)
+        return int(getattr(info, "base_version", 0) or 0)
+
+    def _source(self) -> str:
+        member = getattr(self._live(), "member", None)
+        return f"{getattr(member, 'save_name', '') or 'a save'}, live"
+
+    def _to_clipboard(self, make, origin: tuple) -> clipboard.Clip | None:
+        try:
+            clip = make()
+        except edits.EditError as exc:
+            messagebox.showinfo("Copy", str(exc), parent=self.app)
+            return None
+        # where it came from, for Show me: the save, its game and what was chosen
+        clip = dataclasses.replace(clip, origin=origin)
+        self.app.clipboard.copy(clip)
+        return clip
+
+    def copy_selected(self, slot: int | None = None) -> clipboard.Clip | None:
+        """The carried multi-tool ``slot`` (default: the one chosen) on the clipboard."""
+        slot = self.selected if slot is None else slot
+        if slot is None or self.root is None or self.assets.get(slot) is None:
+            return None
+        root, ctx, version, source = self.root, self.context, self._version(), self._source()
+        name, place = self.tool_name(slot), self.shown
+        return self._to_clipboard(
+            lambda: clipboard.copy_multitool(root, slot, version, source, ctx, name=name,
+                                             place=place),
+            ("multitools", place, (place, slot, None, ctx)))
+
+    def copy_stored(self) -> clipboard.Clip | None:
+        """The stored multi-tool chosen on the clipboard."""
+        j = self.stored
+        r = next((r for r in self.rack.records if r.at == j), None) \
+            if j is not None and self.rack is not None else None
+        if r is None:
+            return None
+        version, source, place, ctx = self._version(), self._source(), self.shown, self.context
+        return self._to_clipboard(
+            lambda: clipboard.copy_stored_multitool(r.tool, version, source, name=r.name,
+                                                    place=place),
+            ("multitools", place, (place, None, j, ctx)))
+
+    def paste(self) -> None:
+        """The multi-tool on the clipboard into the save shown: its first empty slot (the
+        carried tools stay together), fitted to the save's game version as Import from a file
+        fits a file, after a question when that changes it."""
+        clip = self._clip()
+        if clip is None or clip.kind != clipboard.MULTITOOL or self.shown is None:
+            return
+        live = self._live()
+        info = getattr(getattr(live, "member", None), "info", None)
+        target = getattr(info, "base_version", None) or None    # read here, not in the build
+        data_root, data, ctx = self.app.settings.game_data_dir(), self._data(), self.context
+
+        def build(root):
+            why, fit, newer = clipboard.paste_fit(clip, data_root, target)
+            if why:
+                raise edits.EditError(why)
+            return clipboard.paste_multitool(clip, root, ctx, upgrade=fit, newer=newer,
+                                             data=data)
+        place = self.shown
+        if not self.can_change():
+            return
+        reads = (clip.place,) if clip.place is not None and clip.place != place else ()
+        actions.run_edit(self.app, place, build, reads=(place, *reads), title="Paste")
+
+    def paste_rack(self) -> None:
+        """The multi-tool on the clipboard into the rack storage of the save shown: its first
+        free place, as Store in the rack puts one there, fitted to the save's game version as
+        Paste... fits one, after a question when that changes it."""
+        clip = self._clip()
+        if clip is None or clip.kind != clipboard.MULTITOOL or self.shown is None:
+            return
+        live = self._live()
+        info = getattr(getattr(live, "member", None), "info", None)
+        target = getattr(info, "base_version", None) or None    # read here, not in the build
+        data_root, data, ctx = self.app.settings.game_data_dir(), self._data(), self.context
+
+        def build(root):
+            why, fit, newer = clipboard.paste_fit(clip, data_root, target)
+            if why:
+                raise edits.EditError(why)
+            return clipboard.paste_multitool_rack(
+                clip, root, ctx, upgrade=fit, newer=newer, data=data,
+                name_of=lambda a: present.own_or_generated(a, data), type_of=self._type_of)
+        place = self.shown
+        if not self.can_change():
+            return
+        reads = (clip.place,) if clip.place is not None and clip.place != place else ()
+        actions.run_edit(self.app, place, build, reads=(place, *reads), title="Paste")
+
+    def _typing(self, widget) -> bool:
+        """Whether a key goes to a text box (its own copy and paste), another window or another
+        page."""
+        top = getattr(widget, "winfo_toplevel", None)
+        return getattr(self.app, "current", "") != "multitools" or top is None \
+            or top() is not self.app or types_in(widget)
+
+    def key_copy(self, event) -> str | None:
+        """Ctrl+C: Copy to clipboard - the carried multi-tool chosen, else the stored one."""
+        if self._typing(event.widget):
+            return None
+        if self.selected is not None and self.assets.get(self.selected) is not None:
+            self.copy_selected()
+            return "break"
+        if self.stored is not None:
+            self.copy_stored()
+            return "break"
+        return None
+
+    def key_paste(self, event) -> str | None:
+        """Ctrl+V: Paste... as its button does; else the status bar says why not."""
+        if self._typing(event.widget):
+            return None
+        clip = self._clip()
+        if clip is None:
+            return None
+        why = self._target_paste_why(clip) or (
+            "Close No Man's Sky to change anything." if self.app.read_only else "")
+        if why:
+            if clip.kind != clipboard.MULTITOOL:
+                why = (f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}: "
+                       f"paste {'them' if clip.kind in ('items', clipboard.ASSETS) else 'it'} "
+                       f"on {clipboard.PAGES.get(clip.kind, 'another page')}")
+            self.app.set_status(f"Nothing pasted: {why[:1].lower()}{why[1:].rstrip('.')}.")
+            return "break"
+        if self.rack_chosen():
+            self.paste_rack()
+        else:
+            self.paste()
+        return "break"

@@ -143,7 +143,8 @@ def slots_of(root: dict, context: str = "base") -> Slots:
     designs: list[Design] = []
     index = api.get(psd, "CorvetteEditAssociatedShipIndex")
     editing = index if type(index) is int and index in corvettes else None
-    drafts = tuple(Draft(at, construction.base_parts(b), editing, construction.shown_parts(b),
+    apart = construction.grid_apart(root)
+    drafts = tuple(Draft(at, construction.base_parts(b, apart), editing, construction.shown_parts(b),
                          new=type(index) is int and index == -1)
                    for at, b in enumerate(api.items(psd, "PersistentPlayerBases"))
                    if construction.is_draft(b))
@@ -640,8 +641,8 @@ def clear_draft(root: dict, context: str = "base", data=None) -> Edit:
                 + ", so nothing goes back into the cache; the draft is removed.")
     # the parts the limit counts, said as the side panel says them (draft_words), never a second
     # "Its N parts" beside the parts that go back (two counts read as a mistake)
-    counted = construction.base_parts(draft)
-    limit = (f"{counted:,} with the workshop's build grid" if counted != shown
+    counted = construction.base_parts(draft, construction.grid_apart(root))
+    limit = (f"{counted:,} with the workshop's own hidden parts" if counted != shown
              else f"{counted:,} part{'' if counted == 1 else 's'}")
     ask = (f"Clear the corvette workshop's draft?\n\n{back} It stops counting toward the base "
            f"part limit ({limit}). Undo takes it back.")

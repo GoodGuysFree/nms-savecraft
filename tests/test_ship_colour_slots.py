@@ -213,7 +213,7 @@ def test_the_window_shows_the_note_under_its_colours(editor, monkeypatch):
 
     def steps(win):
         seen["note"] = str(win.parts["colour_note"].cget("text"))
-        win.parts["change"].invoke()
+        win.parts["cancel"].invoke()
     _drive(editor, steps)
     editship.dialog(editor, s, "Swift", editor.snapshot.data)
     assert seen["note"] == "Its colours: click one to change it. Its cockpit keeps its colour."
@@ -230,7 +230,7 @@ def test_the_window_says_so_when_the_model_keeps_all_its_colours(editor, monkeyp
 
     def steps(win):
         seen["note"] = str(win.parts["colour_note"].cget("text"))
-        win.parts["change"].invoke()
+        win.parts["cancel"].invoke()
     _drive(editor, steps)
     editship.dialog(editor, s, "Swift", editor.snapshot.data)
     assert seen["note"] == ("Not here: no colour changes how this ship looks. "

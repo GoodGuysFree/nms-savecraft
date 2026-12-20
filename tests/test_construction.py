@@ -182,3 +182,43 @@ def test_the_saves_note_wraps_at_the_page_s_width(window):
     assert int(page.note.cget("wraplength")) >= 1500
     page.wrap_note(700)
     assert 600 <= int(page.note.cget("wraplength")) <= 700
+
+
+# --- 7.16: the workshop's build grid apart -------------------------------------------------------
+
+def _game(root: dict, version: int, mode: int = 1) -> dict:
+    """``root`` as the game of save version ``version`` wrote it, in a game mode."""
+    return api.parse_text(api.dumps({**root, **testing.obfuscated(
+        {"Version": version + 512 * mode})}))
+
+
+def _grid(parts: int, grid: int) -> dict:
+    b = base("UITempShipBase", parts + grid)
+    for o in b["Objects"][:grid]:
+        o["ObjectID"] = construction.GRID
+    return b
+
+
+@pytest.mark.parametrize("version, mode, apart", [
+    (4236, 1, True), (4236, 5, True), (4240, 1, True), (4235, 1, False), (4235, 7, False),
+    (4222, 0, False)])
+def test_the_build_grid_is_apart_from_7_16_on(version, mode, apart):
+    root = _game(root_with(base("HomePlanetBase", 10), _grid(4, 169)), version, mode)
+    assert construction.grid_apart(root) is apart
+    assert construction.totals(root) == {"base": 14 if apart else 183}
+    assert construction.splits(root)["base"] == {"planet": 10, "drafts": 4 if apart else 173}
+
+
+def test_a_save_that_does_not_say_its_version_counts_as_today_s():
+    assert construction.totals(root_with(_grid(4, 169))) == {"base": 4}
+
+
+def test_the_second_limit_counts_when_it_is_the_nearer():
+    """25,000 with the grid: the total reaches 21,000, and nothing is left, when either of the
+    game's two limits is reached."""
+    root = root_with(_grid(1_000, 23_999))          # 24,999 with the grid: one may be built
+    assert construction.parts_left(construction.totals(root)["base"]) == 1
+    root = root_with(_grid(1_000, 24_000))
+    assert construction.totals(root)["base"] == construction.LIMIT
+    root = root_with(_grid(20_999, 169))            # the first limit is the nearer
+    assert construction.parts_left(construction.totals(root)["base"]) == 1

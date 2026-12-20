@@ -196,3 +196,162 @@ def test_dragging_an_installed_technology_onto_the_general_inventory_packs_it(pa
     assert not asked and len(app.held) == 1 and app.held.changes[0].what.startswith("pack")
     tech, hold = _shown(app, ship)
     assert (1, 0) not in tech and hold[(2, 1)] == _hashed("PULSE") + "#00000"
+
+
+# --- several at once -----------------------------------------------------------------------------
+
+def test_several_technologies_are_packed_together_in_one_change(data):
+    """Only one could be dragged at a time from a ship's technology to its general inventory."""
+    root = world()
+    refs = [_ref(root, SHIP0, 0), _ref(root, SHIP0, 1)]
+    before = _items(root, HOLD)
+    after = _after(root, itemclip.move_many_across(root, refs, HOLD, refs[0], 2, 1, data))
+    hold = _items(after, HOLD)
+    assert hold[(2, 1)] == _hashed("HYPER") + "#00000"          # in their arrangement
+    assert hold[(3, 1)] == _hashed("PULSE") + "#00000"
+    assert {k: v for k, v in hold.items() if k not in ((2, 1), (3, 1))} == before
+    left = _items(after, SHIP0)
+    assert (0, 0) not in left and (1, 0) not in left
+
+
+def test_several_that_do_not_fit_as_they_stand_go_into_the_free_slots(data):
+    root = world()
+    refs = [_ref(root, SHIP0, 0), _ref(root, SHIP0, 1)]
+    free = itemclip.empty_slots(ie.inventory(root, SUIT))[:2]
+    after = _after(root, itemclip.move_many_across(root, refs, SUIT, refs[0], 0, 0, data))
+    suit = _items(after, SUIT)                                  # dropped on the Oxygen
+    assert suit.pop((0, 0)) == "OXYGEN"
+    assert [suit[at] for at in free] == [_hashed("HYPER") + "#00000", _hashed("PULSE") + "#00000"]
+
+
+def test_several_packages_are_installed_together_and_one_refused_stops_all(data):
+    root = _with_packages(data)
+    refs = [_ref(root, HOLD1, 0), _ref(root, HOLD1, 1)]
+    after = _after(root, itemclip.move_many_across(root, refs, SHIP1, refs[0], 0, 0, data))
+    assert _items(after, SHIP1) == {(0, 0): "HYPER", (1, 0): "UP_HYP#00456"}
+    assert (0, 0) not in _items(after, HOLD1) and (1, 0) not in _items(after, HOLD1)
+    with pytest.raises(EditError, match="installed there already") as err:   # it has one
+        itemclip.move_many_across(root, refs, SHIP0, refs[0], 3, 0, data)
+    assert "Nothing was moved." in str(err.value)
+
+
+def test_a_stack_that_is_no_technology_among_them_stops_all(data):
+    root = world()
+    root = _after(root, ie.move_to(root, _ref(root, CHEST, 0), SUIT, 1, 0, data))
+    refs = [_ref(root, SUIT, 1), _ref(root, SUIT, 0)]           # a package, and Oxygen
+    with pytest.raises(EditError, match="is no technology.*Nothing was moved"):
+        itemclip.move_many_across(root, refs, SHIP1, refs[0], 1, 0, data)
+
+
+@pytest.mark.parametrize("page_app", [0], indirect=True)
+def test_dragging_several_picked_onto_the_general_inventory_moves_them_all(page_app):
+    from nms_savecraft.gui import actions, pages_inventory
+    app, asked, ship = page_app
+    page = app.show("inventories")
+    app.update()
+    place = next(s.place for s in app.snapshot.live.saves if s.place.slot == 1)
+    page.restore((place, "base", "ship", ship, "Inventory_TechOnly", None, None))
+    app.update()
+    tech, hold = _shown(app, ship)
+    picked = [at for at in sorted(tech) if at[1] == 0][:2]
+    page.picks, page._picks_where = set(picked), page._picks_key()
+    page._picked = picked[0]
+    other, top = page.other_blocks[0]
+    step, view, first = page.cell + pages_inventory.GAP, page.canvas.canvasy(0), app.snapshot
+    fx, fy = picked[0]
+    page._press(SimpleNamespace(x=fx * step + 3, y=int(fy * step - view) + 3, state=0))
+    page._release(SimpleNamespace(x=2 * step + 3, y=int(top + step - view) + 3, state=0))
+    assert pump(app, lambda: app.snapshot is not first and not app._loading)
+    assert not asked and len(app.held) == 1                 # one change
+    tech2, hold2 = _shown(app, ship)
+    assert len(tech2) == len(tech) - 2 and len(hold2) == len(hold) + 2
+    second = app.snapshot
+    assert actions.undo_held(app) is not None               # one Undo: all back
+    assert pump(app, lambda: app.snapshot is not second and not app._loading)
+    assert list(_shown(app, ship))[0] == tech
+
+
+# --- what the game does not pack is left out -----------------------------------------------------
+
+def test_a_paste_packs_what_it_can_and_leaves_out_the_rest(data):
+    """One technology the game does not pack stopped the whole paste."""
+    root = world()
+    clip = itemclip.copy_stacks(root, SUIT_TECH, {(0, 0), (1, 0)}, data)    # Shield, Jetpack
+    inv = ie.inventory(root, HOLD)
+    kept, left = itemclip.packable(inv, clip, data)
+    assert [s.item for s in kept.stacks] == ["SHIELD"] and left == ("Jetpack",)
+    assert itemclip.preview(inv, (0, 0), clip, data) == [(0, 0, "")]
+    for empty in (False, True):
+        after = _after(root, itemclip.paste(root, HOLD, (0, 0), clip, data, same_save=True,
+                                            empty_only=empty))
+        assert _items(after, HOLD) == {(0, 0): _hashed("SHIELD") + "#00000"}
+    assert itemclip.left_words(left) == "Left out, as the game does not pack it: Jetpack."
+
+
+def test_a_paste_of_only_what_the_game_does_not_pack_still_says_why(data):
+    root = world()
+    clip = itemclip.copy_stacks(root, SUIT_TECH, {(1, 0)}, data)
+    with pytest.raises(EditError, match="does not pack"):
+        itemclip.paste(root, HOLD, (0, 0), clip, data, same_save=True)
+
+
+def test_into_technology_slots_nothing_is_left_out(data):
+    root = world()
+    clip = itemclip.copy_stacks(root, SUIT_TECH, {(0, 0), (1, 0)}, data)
+    assert itemclip.packable(ie.inventory(root, SUIT_TECH), clip, data) == (clip, ())
+
+
+def test_a_drag_of_several_leaves_what_the_game_does_not_pack(data):
+    root = world()
+    refs = [_ref(root, SHIP0, 1), _ref(root, SHIP0, 3)]     # the second: added by the game
+    assert itemclip.staying(root, refs, HOLD, data) == ["Pulse Engine"]
+    edit = itemclip.move_many_across(root, refs, HOLD, refs[1], 3, 0, data)
+    after = _after(root, edit)
+    assert _items(after, HOLD) == {(1, 0): _hashed("PULSE") + "#00000"}
+    assert (3, 0) in _items(after, SHIP0) and (1, 0) not in _items(after, SHIP0)
+    assert "1 technology from" in edit.what
+
+
+# --- several picked, gone back to ----------------------------------------------------------------
+
+@pytest.mark.parametrize("page_app", [0], indirect=True)
+def test_several_picked_are_still_picked_when_gone_back_to(page_app):
+    """Ctrl+click lets one of them go there; a click on one not picked replaces them."""
+    from nms_savecraft.gui import pages_inventory
+
+    from .test_inventory_paste import CTRL
+    app, _asked, ship = page_app
+    page = app.show("inventories")
+    app.update()
+    place = next(s.place for s in app.snapshot.live.saves if s.place.slot == 1)
+    page.restore((place, "base", "ship", ship, "Inventory_TechOnly", None, None))
+    app.deiconify()                                         # a view that scrolls as on screen
+    app.geometry("1300x900")
+    app.update()
+
+    def click(field, x, y, state=0):
+        step = page.cell + pages_inventory.GAP
+        top = 0 if page.container.field == field else next(
+            t for i, t in page.other_blocks if i.field == field)
+        e = SimpleNamespace(x=x * step + 3 - int(page.canvas.canvasx(0)),
+                            y=int(top + y * step - page.canvas.canvasy(0)) + 3, state=state)
+        page._press(e)
+        page._release(e)
+        app.update()
+
+    click("Inventory_TechOnly", 0, 0)
+    click("Inventory_TechOnly", 1, 0, CTRL)
+    click("Inventory_TechOnly", 2, 0, CTRL)
+    click("Inventory", 4, 1)                                # away: they stay marked
+    assert page.container.field == "Inventory" and page.picked_cells() == {(4, 1)}
+    assert len(page.canvas.find_withtag("kept")) == 3
+    click("Inventory_TechOnly", 1, 0, CTRL)                 # back: one let go
+    assert page.picked_cells() == {(0, 0), (2, 0)}
+    click("Inventory", 4, 1)
+    click("Inventory_TechOnly", 0, 0)                       # a click on one picked: no change
+    assert page.picked_cells() == {(0, 0), (2, 0)}
+    click("Inventory", 4, 1)
+    click("Inventory_TechOnly", 3, 0)                       # on one not picked: it alone
+    assert page.picked_cells() == {(3, 0)}
+    click("Inventory", 4, 1)
+    assert not page.canvas.find_withtag("kept")

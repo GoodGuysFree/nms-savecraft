@@ -19,7 +19,7 @@ from nms_save_vault.core import api
 
 from .. import config, copies, edits, goto, held, present, share, storage, texts, travel, upgrades, writer
 from .. import appearance, construction, gates, knowledge, multitools, rewards, visited
-from .. import freighter, parkbase, systemgen, titles
+from .. import clipboard, freighter, parkbase, saveclip, systemgen, titles
 from .. import settlements as settlements_
 from .. import songs as songs_
 from .. import missions as missions_
@@ -2573,11 +2573,19 @@ def choose(parent, app, question: str, names: list[str],
     return picked[0] if picked else None
 
 
+#: What :func:`choose_many` says when ``allowed`` refuses the rows picked (Copy outfit's).
+NOT_TOGETHER = "That cannot be done together: pick one, or Wear it now and one outfit slot."
+
+
 def choose_many(parent, app, question: str, names: list[str],
                 allowed: Callable[[list[int]], bool], *, title: str, ok: str = "",
-                cancel: str = "Cancel") -> list[int] | None:
-    """As :func:`choose`, where Ctrl+click picks more than one: the indexes picked, when
-    ``allowed`` takes them (else the window says so and stays), or None (Cancel, Esc)."""
+                cancel: str = "Cancel", why: list[str] | None = None,
+                refused: str = NOT_TOGETHER, note: str = "") -> list[int] | None:
+    """As :func:`choose`, where Ctrl+click (and Shift+click) picks more than one: the indexes
+    picked, when ``allowed`` takes them (else the window says ``refused`` and stays), or None
+    (Cancel, Esc). ``why``: for each, why it cannot be picked ("" when it can): such an entry
+    is greyed with its reason, and OK with it picked says the reason and stays. ``note``:
+    muted words under the question."""
     ok_words = ok                       # its button's words; ok() is what it does
     win = tk.Toplevel(parent)
     win.title(TITLE)
@@ -2587,23 +2595,36 @@ def choose_many(parent, app, question: str, names: list[str],
     frm.pack(fill="both", expand=True)
     win.heading = messagebox.heading(frm, app, title)
     ttk.Label(frm, text=key_words(win, question)).pack(anchor="w")
-    box = tk.Listbox(frm, height=min(14, max(1, len(names))), width=48, exportselection=False,
+    if note:
+        ttk.Label(frm, text=key_words(win, note), style="Muted.TLabel",
+                  wraplength=px(frm, 520), justify="left").pack(anchor="w", pady=(2, 0))
+    why = list(why or [""] * len(names))
+    longest = max((len(n) + (len(w) + 4 if w else 0) for n, w in zip(names, why)), default=0)
+    box = tk.Listbox(frm, height=min(14, max(1, len(names))),
+                     width=min(110, max(48, longest + 2)), exportselection=False,
                      selectmode="extended")
     command_click_toggles(box)
-    for name in names:
-        box.insert("end", name)
+    for name, no in zip(names, why):
+        box.insert("end", f"{name}  ({no})" if no else name)
+        if no:
+            box.itemconfigure("end", foreground=app.p["muted"], selectforeground=app.p["muted"])
     box.pack(fill="both", expand=True, pady=8)
-    if names:
-        box.selection_set(0)
-    note = ttk.Label(frm, style="Danger.TLabel")
-    note.pack(anchor="w")
+    first = next((n for n, no in enumerate(why) if not no), None)
+    if first is not None:
+        box.selection_set(first)
+        box.see(first)
+    said = ttk.Label(frm, style="Danger.TLabel")
+    said.pack(anchor="w")
     picked: list[list[int]] = []
 
     def ok() -> None:
         sel = sorted(int(i) for i in box.curselection())
+        no = next((why[i] for i in sel if why[i]), "")
+        if no:
+            said.configure(text=f"That one cannot be picked: {no}.")
+            return
         if not allowed(sel):
-            note.configure(text="That cannot be done together: pick one, or Wear it now and "
-                                "one outfit slot.")
+            said.configure(text=refused)
             return
         picked.append(sel)
         win.destroy()
@@ -3170,6 +3191,28 @@ def _copy_to_game(app, copy, to: str) -> held.Change | None:
         reads=(copy.place,))
 
 
+def back_into(app, place: Place, assets: list, *, parent=None) -> str | None:
+    """The game what an older version held goes back into: "" each into its own, "base" all into
+    the main game, None for Cancel. Asked for what was in the expedition only: the save may be
+    on another expedition since, or on none (then there is only the main game)."""
+    has = app.snapshot.games_of(place) if app.snapshot is not None else set()
+    if "base" not in has or not any(a.context == "expedition" for a in assets):
+        return ""
+    one = len(assets) == 1
+    it = "This was" if one else "Some of these were"
+    if "expedition" not in has:
+        return "base" if messagebox.askokcancel(
+            "Get it back", f"{it} in the save's expedition, and the save has no expedition now. "
+                           f"Put {'it' if one else 'them'} into the main game?",
+            parent=parent or app, ok="Into the main game", cancel="Cancel") else None
+    answer = messagebox.askyesnocancel(
+        "Get it back", f"{it} in the save's expedition. Put {'it' if one else 'them'} into the "
+                       f"main game, or into the expedition the save has now?",
+        parent=parent or app, yes="Into the main game", no="Into the expedition",
+        cancel="Cancel")
+    return None if answer is None else "base" if answer else ""
+
+
 def other_game(copy) -> str:
     """The game of ``copy``'s save it is not in: "expedition" for the main game's, else
     "base"."""
@@ -3526,14 +3569,17 @@ def move_many(app, chosen: list) -> int:
     return held_
 
 
-def copy_many(app, chosen: list, into: tuple | None = None, *, paste: bool = False) -> int:
+def copy_many(app, chosen: list, into: tuple | None = None, *, paste: bool = False,
+              batch: bool = False) -> int:
     """Copy every asset of ``chosen`` into one save the user picks, each its own held change,
     as Copy to another save... copies one (:func:`_copy_into`); how many were held. A save one
     comes from is only read. A save that cannot take them all is greyed, naming the one it
     cannot take and why. ``paste``: they come from the clipboard (Ctrl+V
     on the Assets page), said so; ``into``: (the save, its game) to paste them into, asked for
-    no more: refused, saying why, when it cannot take them all."""
-    if _shown_old(app):
+    no more: refused, saying why, when it cannot take them all. ``batch``: one save of several
+    pasted into at once (:func:`paste_many_saves`), whose first change is still being read back
+    while the next is held: that waited for once, before the first."""
+    if not batch and _shown_old(app):
         return 0
     n, title = len(chosen), "Paste" if paste else "Copy to another save"
     blocked = several_why(app, chosen, _target_why)
@@ -3569,6 +3615,33 @@ def copy_many(app, chosen: list, into: tuple | None = None, *, paste: bool = Fal
                 if _copy_into(app, copy, target, game, ready=True) is not None)
     done = f"pasted into {_label(app, target, game)}" if paste else "selected copied"
     app.set_status(f"{held_} of the {n} {done} (waiting: Apply All Changes writes them).")
+    return held_
+
+
+def paste_many_saves(app, chosen: list, places: list) -> int:
+    """The assets of a clipboard clip pasted into every save of ``places`` (the Saves page's
+    Ctrl+V with several selected), each into the game it plays, as Ctrl+V on the Assets page
+    pastes them into one (:func:`copy_many`, one held change an asset). A save that cannot
+    take them all is left out, and named with why after; how many were held."""
+    if _shown_old(app):
+        return 0
+    snap = app.snapshot
+    blocked = several_why(app, chosen, _target_why)
+    fit, left = [], []
+    for place in places:
+        s = next((s for s in snap.live.saves if s.place == place), None)
+        game = getattr(getattr(s, "facts", None), "active", None) or "base"
+        why = target_why(app, place) or (blocked(place, game) if s is not None
+                                         else "it cannot be read now")
+        (left.append((place, game, why)) if why else fit.append((place, game)))
+    held_ = 0
+    for place, game in fit:
+        held_ += copy_many(app, chosen, into=(place, game), paste=True, batch=True)
+    if left:
+        messagebox.showinfo("Paste", "Left out:\n" + "\n".join(
+            f"{_label(app, place, game)}: {why}" for place, game, why in left), parent=app)
+    app.set_status(f"{held_} pasted into {len(fit)} save{'s' if len(fit) != 1 else ''} "
+                   f"(waiting: Apply All Changes writes them).")
     return held_
 
 
@@ -5747,6 +5820,218 @@ def currencies_for(app, places: list[Place], wanted: dict[str, int]) -> int:
                 is not None:
             held_ += 1
     return held_
+
+
+# --- a whole save's clip (saveclip): copied from one save, pasted into one or more -----------
+
+#: The title of what copies and pastes a whole save's clip.
+SAVE_COPY = f"Copy {saveclip.WHAT}"
+SAVE_PASTE = f"Paste {saveclip.WHAT}"
+SAVE_COPY_TO = f"Copy {saveclip.WHAT} to other saves..."
+
+
+def _save_label(app, place: Place) -> str:
+    snap = getattr(app, "snapshot", None)
+    if snap is None:
+        return f"slot {place.slot}"
+    return snap.save_label(place, _save_name(snap, place))
+
+
+def save_clip(app, place: Place):
+    """The clip of the save at ``place`` as held now (saveclip.copy_save), or None (said in a
+    box: it cannot be read, or holds nothing to copy)."""
+    snap = getattr(app, "snapshot", None)
+    if snap is None:
+        return None
+    store, data = app.held, snap.data
+    row = next((r for r in snap.saves if r.place == place), None)
+    base = row.base_version if row is not None else None
+    label = _save_label(app, place)
+
+    def work():
+        return saveclip.copy_save(writer.root_seen(store, place), data, label, base,
+                                  place=place)
+    try:
+        return busy(app, "Reading the save...", work)
+    except edits.EditError as exc:
+        messagebox.showinfo(SAVE_COPY, str(exc), parent=app)
+    except (OSError, ValueError, api.SaveDecodeError) as exc:
+        messagebox.showinfo(SAVE_COPY, f"That save cannot be read now: {why(exc)}", parent=app)
+    return None
+
+
+def copy_save_clip(app, place: Place):
+    """The save at ``place``'s clip on the clipboard (said in the status line); the clip, or
+    None."""
+    if _working(app):
+        return None
+    clip = save_clip(app, place)
+    if clip is not None:
+        app.clipboard.copy(clip)
+        app.set_status(f"Copied {clip.label}, from {clip.source}. Select saves on the Saves "
+                       "page and press Ctrl+V to paste it into them.")
+    return clip
+
+
+def paste_save_clip(app, clip, places: list[Place], title: str = SAVE_PASTE) -> int:
+    """Paste the whole-save clip ``clip`` into every save of ``places``: one question for all,
+    then one held change for each save (each undone on its own); a save that cannot take it
+    (it may not be changed now, has it already, or cannot be read) is left out and named
+    after. How many were held."""
+    snap = getattr(app, "snapshot", None)
+    data = snap.data if snap is not None else None
+    if data is None:
+        messagebox.showinfo(title, config.NO_GAME_DATA, parent=app)
+        return 0
+    if clip is None or clip.kind != saveclip.KIND:
+        from .itemactions import CLIP_EMPTY
+        app.set_status(f"Nothing pasted: {CLIP_EMPTY}." if clip is None else
+                       f"Nothing pasted: the clipboard holds "
+                       f"{clipboard.KIND_WORDS.get(clip.kind, clip.kind)}, not something "
+                       "for whole saves.")
+        return 0
+    if _working(app) or not places:
+        return 0
+    reason = clipboard.readiness(clip, app.settings.game_data_dir())
+    if reason:
+        messagebox.showinfo(title, reason, parent=app)
+        return 0
+    if not one_platform(app, places):
+        return 0
+    ok = _changeable(app, places)
+    left: list[tuple[Place, str]] = []
+    for p in places:
+        if p not in ok:
+            try:
+                no = writer.readiness(p, _member_now(app, p), app.settings.game_data_dir())
+            except (OSError, ValueError) as exc:
+                no = f"it cannot be read now ({why(exc)})"
+            left.append((p, (no or "it cannot be changed now").rstrip(".")))
+    store = app.held
+    bases = {r.place: r.base_version for r in snap.saves}
+
+    def check() -> list:
+        out, accounts = [], {}
+        for p in ok:
+            try:
+                root = writer.root_now(store, p)
+                saveclip.paste(clip, root, data, bases.get(p))
+            except edits.EditError as exc:
+                out.append((p, _left_words(str(exc)), False))
+                continue
+            except (OSError, ValueError, api.SaveDecodeError) as exc:
+                out.append((p, f"it cannot be read now ({why(exc)})", False))
+                continue
+            if p.folder not in accounts:
+                accounts[p.folder] = _special_ids(p.folder)
+            out.append((p, "", saveclip.icon_locked(clip, root, data, accounts[p.folder])))
+        return out
+    fits, locked = [], []
+    for p, no, lock in busy(app, "Reading the saves...", check):
+        if no:
+            left.append((p, no))
+        else:
+            fits.append(p)
+            if lock is not False:
+                locked.append((p, lock))
+    if not fits:
+        _say_left_out(app, title, left, none=True)
+        return 0
+    if not _older_first(app, fits):         # one question for all
+        return 0
+    n = len(fits)
+    saves = "this save" if n == 1 else f"these {n} saves"
+    names = "\n".join(f"  {_save_label(app, p)}" for p in fits)
+    lock_words = ""
+    if locked:
+        sure = [p for p, lock in locked if lock]
+        lock_words = ("\n\n" + saveclip.LOCKED_WORDS + (
+            f" Its unlock is not held in: {', '.join(_save_label(app, p) for p in sure)}."
+            if sure else "")
+            + (" Whether the other saves' accounts hold it cannot be read." if
+               len(sure) < len(locked) else ""))
+    if not messagebox.askyesno(
+            title, f"Paste {clip.label} (from {clip.source}) into {saves}?\n{names}\n\n"
+                   f"{saveclip.WHERE} Each save is its own change, undone on its own. "
+                   f"{TITLE_NOT_UNLOCKED}{lock_words}"
+                   + (f"\n\n{len(left)} selected save{'s' if len(left) != 1 else ''} "
+                      f"cannot take it and {'are' if len(left) != 1 else 'is'} left out "
+                      "(named after this)." if left else ""),
+            parent=app, yes="Paste", no="Cancel"):
+        return 0
+    held_ = 0
+    for p in fits:
+        if run_edit(app, p, lambda r, p=p: _quiet(saveclip.paste(clip, r, data, bases.get(p))),
+                    title=title) is not None:
+            held_ += 1
+        else:
+            left.append((p, "it was not changed"))
+    if left:
+        _say_left_out(app, title, left)
+    return held_
+
+
+#: A title pasted is used in each save, not unlocked for its account (titles.py); what the
+#: game does with them is from its data and code.
+TITLE_NOT_UNLOCKED = ("Nothing is unlocked for an account: the game keeps and shows a title or "
+                      "banner icon it has not unlocked. How the banner looks in the game is "
+                      "not yet tried there.")
+
+
+def _left_words(said: str) -> str:
+    """saveclip's refusal as a list of saves left out says it: "it has this ... already"."""
+    if said == f"This save has this {saveclip.WHAT} already.":
+        return saveclip.HAS_IT
+    if said.startswith("Not pasted: "):
+        said = said[len("Not pasted: "):]
+    return said.rstrip(".")
+
+
+def _special_ids(folder) -> set[str] | None:
+    """The ids of the account's UnlockedSpecials of the save folder ``folder``; None when its
+    account data cannot be read."""
+    try:
+        account = api.read_account(folder)
+    except (OSError, ValueError, api.SaveDecodeError):
+        return None
+    if account is None:
+        return None
+    settings = api.get(account, "UserSettingsData")
+    return {v.lstrip("^") for v in api.items(settings, rewards.SPECIALS_UNLOCKED)
+            if isinstance(v, str)}
+
+
+def _say_left_out(app, title: str, left: list, *, none: bool = False) -> None:
+    """Name each save ``left`` out ((place, why)), in one box."""
+    lines = "\n".join(f"  {_save_label(app, p)}: {no}" for p, no in left)
+    head = ("No selected save can take it:" if none else
+            f"{len(left)} save{'s' if len(left) != 1 else ''} left out:")
+    messagebox.showinfo(title, f"{head}\n{lines}", parent=app)
+
+
+def copy_save_to(app, place: Place) -> int:
+    """Copy title and banner to other saves...: the save at ``place``'s clip, pasted into the
+    other saves picked in a list (Ctrl+click and Shift+click pick several), as Ctrl+V pastes
+    it into the saves selected (:func:`paste_save_clip`). The clipboard is left as it is.
+    How many were held."""
+    if _working(app):
+        return 0
+    clip = save_clip(app, place)
+    if clip is None:
+        return 0
+    choices = save_choices(app, leave_out=(place,))
+    if not choices:
+        messagebox.showinfo(SAVE_COPY_TO, "There is no other save to copy it into.", parent=app)
+        return 0
+    picks = choose_many(app, app, f"Copy {clip.label} into which saves?",
+                        [c[1] for c in choices], lambda sel: bool(sel),
+                        why=[c[2] for c in choices], title=SAVE_COPY_TO, ok="Copy into them",
+                        refused="Select one save or more.",
+                        note=f"From {clip.source}. Ctrl+click or Shift+click picks several. "
+                             f"{saveclip.WHERE}")
+    if not picks:
+        return 0
+    return paste_save_clip(app, clip, [choices[i][0].place for i in picks], title=SAVE_COPY_TO)
 
 
 def undo_change(app, change: dict) -> api.WriteResult | None:

@@ -103,11 +103,17 @@ def test_dragging_one_of_several_picked_moves_them_all(editable):
     assert page.picked_cells() == {(a[0] + 2, a[1]), (b[0] + 2, b[1])}   # still picked
 
 
-def test_a_click_on_one_of_several_picked_picks_it_alone(editable):
+def test_a_click_on_one_of_several_picked_keeps_them_all(editable):
+    """Ctrl+click lets one go; a click on one not picked replaces them all."""
     app, _asked, _live = editable
-    page, a, _b = _two(app)
+    page, a, b = _two(app)
     _click(page, *a)
+    assert page.picked_cells() == {a, b}
+    _ctrl_click(page, *b)
     assert page.picked_cells() == {a}
+    _ctrl_click(page, *b)
+    _click(page, b[0] + 1, b[1])
+    assert page.picked_cells() == {(b[0] + 1, b[1])}
 
 
 def test_ctrl_drag_of_several_copies_nothing(editable):

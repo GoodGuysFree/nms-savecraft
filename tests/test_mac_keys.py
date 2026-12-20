@@ -105,7 +105,7 @@ def test_command_click_picks_more_stacks_on_a_mac_and_ctrl_does_not(editable, mo
     click(a, 0)
     click(b, COMMAND)
     assert page.picked_cells() == {a, b}
-    click(a, 0)
+    click(b, COMMAND)           # and lets one go
     click(b, 0x0004)            # Control on a Mac is no pick (Tk makes it the right-click)
     assert page.picked_cells() == {b}
 

@@ -393,11 +393,19 @@ def stage_test(args, root: Path = ROOT) -> int:
 # --- fresh ---------------------------------------------------------------------------------------
 
 def stage_fresh(args, root: Path = ROOT, *, locked: bool = True) -> int:
-    where = Path(args.where or tempfile.mkdtemp(prefix="nmssavecraft-fresh-"))
+    # beside this checkout, not in the temp folder: the suite's write guard lets a test write
+    # anywhere under the temp folder, so user folders made there cannot be guarded (its own
+    # tests of that guard fail)
+    where = Path(args.where or root.parent / f"{root.name}-fresh")
     if where.exists() and any(where.iterdir()):
         shutil.rmtree(where)
     where.mkdir(parents=True, exist_ok=True)
     vault_repo = Path(args.vault_repo or root.parent / "NMSVault")
+    if not git("rev-parse", "-q", "--verify", f"refs/tags/{args.core_tag}", root=vault_repo,
+               check=False):
+        # a tag made on GitHub (the core's release) is not in the checkout until fetched
+        say(f"fetching the core's tag {args.core_tag} into {vault_repo}")
+        git("fetch", "-q", "--no-tags", "origin", "tag", args.core_tag, root=vault_repo)
     clone, core = where / "NMSSavecraft", where / "NMSVault"
     branch = args.branch or git("rev-parse", "--abbrev-ref", "HEAD", root=root)
     run(["git", "clone", "-q", "--branch", branch, root, clone])
@@ -689,7 +697,8 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--branch", help="the branch to clone (default the one checked out)")
         p.add_argument("--core-tag", required=True, help="the core's tag in ../NMSVault")
         p.add_argument("--vault-repo", help="the NMS Save Vault checkout (default ../NMSVault)")
-        p.add_argument("--where", help="the folder for the clones (default a new temp one)")
+        p.add_argument("--where", help="the folder for the clones (default <checkout>-fresh beside "
+                                            "this one; emptied first)")
 
     def kit_args(p):
         p.add_argument("--core-wheel", required=True)

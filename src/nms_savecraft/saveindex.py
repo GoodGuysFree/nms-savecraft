@@ -38,15 +38,16 @@ READER_VERSION = 5
 #: pilot's ship seed (their made-up names).
 NAMES_VERSION = 5
 #: What the cached ``parts`` hold (the construction limit's totals); older
-#: files lack them and are read again once (a live save).
-PARTS_VERSION = 1
+#: files lack them and are read again once (a live save); 2: 7.16 leaves the build grid out.
+PARTS_VERSION = 2
 #: The egg issues' shape in the cache (eggcheck.to_rows); another is read again: 2 adds each
 #: record's creature.
 EGGS_VERSION = 2
 #: The claimed settlements' shape in the cache (settlement_rows); another is read again.
 SETTLEMENTS_VERSION = 1
-#: The split of each context's base parts by kind in the cache (construction.splits, need 50).
-PARTS_BY_VERSION = 1
+#: The split of each context's base parts by kind in the cache (construction.splits, need 50);
+#: 2: 7.16 leaves the build grid out.
+PARTS_BY_VERSION = 2
 #: The save beacons' and save points' shape in the cache (beacon_rows, Go there); another is
 #: read again.
 BEACONS_VERSION = 2                     # 2: Geobays outside bases too

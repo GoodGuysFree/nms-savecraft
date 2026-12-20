@@ -15,11 +15,13 @@ from .test_gui import app, world  # noqa: F401 - the fixtures
 
 ACTIONS = ["Rename save...", "Title...", "Currencies...", "Get unstuck...", "Go to a planet...",
            "Learn from another save...",
-           "Copy a settlement or song...", "Raw view...", "Duplicate as a new playthrough...",
+           "Copy a settlement or song...", "Raw view...", "Copy title and banner",
+           "Paste title and banner", "Copy title and banner to other saves...",
+           "Duplicate as a new playthrough...",
            "Fix a mission...", "Unlock a pilot slot",
            "Unlock purple systems"]
 BUTTONS = ["rename_btn", "title_btn", "money_btn", "unstuck_btn", "planet_btn", "learn_btn",
-           "settlement_btn", "raw_btn",
+           "settlement_btn", "raw_btn", "clip_copy_btn", "clip_paste_btn", "clip_to_btn",
            "duplicate_btn", "mission_btn", "pilot_btn", "purple_btn"]
 
 
@@ -36,7 +38,8 @@ def right_click(app, page, monkeypatch, iid):
 def entries(menu) -> list[tuple[str, str]]:
     """The menu's entries made from the buttons: not Copy location, the menu's own
     (tests/test_copy_location.py)."""
-    return [(str(menu.entrycget(i, "label")), entry_state(menu, i))
+    # a greyed entry's reason after its words (": the clipboard is empty") left out
+    return [(str(menu.entrycget(i, "label")).split(": ")[0], entry_state(menu, i))
             for i in range(menu.index("end") + 1) if menu.type(i) == "command"
             and not str(menu.entrycget(i, "label")).startswith("Copy location")]
 
@@ -62,7 +65,12 @@ def test_the_menu_offers_the_buttons_actions_in_their_order_and_words(app, monke
     assert page.tree.selection() == (first,)            # the row right-clicked is selected
     assert [label for label, _ in entries(menu)] == ACTIONS
     assert entries(menu) == buttons(page)
-    assert all(state == "normal" for _, state in entries(menu))
+    assert "Paste title and banner: the clipboard is empty" in [
+        str(menu.entrycget(i, "label")) for i in range(menu.index("end") + 1)
+        if menu.type(i) == "command"]
+    # all but Paste, with nothing on the clipboard
+    assert all(state == ("disabled" if label == "Paste title and banner" else "normal")
+               for label, state in entries(menu))
     assert "Clear sort" not in [label for label, _ in entries(menu)]   # not an action on a save
 
 
@@ -85,7 +93,8 @@ def test_the_entries_are_greyed_as_the_buttons_are(app, monkeypatch):
     app.update()
     menu = right_click(app, page, monkeypatch, rows[0])
     assert entries(menu) == buttons(page)
-    assert dict(entries(menu)) == {label: "normal" if label == "Raw view..." else "disabled"
+    reads = ("Raw view...", "Copy title and banner")      # they only read
+    assert dict(entries(menu)) == {label: "normal" if label in reads else "disabled"
                                    for label in ACTIONS}
 
 

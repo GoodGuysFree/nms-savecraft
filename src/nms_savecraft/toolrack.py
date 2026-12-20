@@ -168,6 +168,71 @@ def _raw(value: object) -> bytes:
     return api.dumps(value)
 
 
+def _put_at(at: tuple, records: list, n: int, tool: dict, name: str, type_of) -> api.Replace:
+    """The change that fills record ``n`` (the first free one) with the multi-tool ``tool``,
+    whole and unchanged, and the three fields the rack's card shows, as the game's ARCHIVE
+    MULTI-TOOL writes them."""
+    record = _empty_record(records, n)
+    record[_k("MultitoolData")] = _copy.deepcopy(tool)
+    record[_k("ArchivedName")] = name
+    inv_class = api.get(tool, "Store", "Class")
+    if isinstance(inv_class, dict):
+        record[_k("ArchivedInventoryClass")] = _copy.deepcopy(inv_class)
+    model = _text(api.get(tool, "Resource", "Filename"))
+    kind = (type_of(model, _seed(tool)) if type_of is not None else None) or FALLBACK_TYPE
+    record[_k("WeaponClass")] = json.loads(api.dumps_named({"WeaponStatClass": kind}))
+    return api.Replace(at + (LIST, n), _raw(record))
+
+
+def _room(root: dict, context: str) -> tuple[tuple, list, Rack]:
+    """The rack storage of ``context`` when a multi-tool may go into it: there is one, with
+    no gap, and not full. Raises ``EditError`` saying why not."""
+    at, _psd, records, rack = _usable(root, context)
+    if rack.full:
+        raise EditError(f"The multi-tool rack storage of that save is full ({rack.size} "
+                        f"multi-tools).")
+    return at, records, rack
+
+
+def empty_tool(root: dict, context: str = "base") -> dict:
+    """The multi-tool of the rack's first free record, as the save keeps an empty one: what a
+    tool of another game version takes its missing fields from (share.checked_entry). Raises
+    ``EditError`` when nothing may go into the rack (:func:`_room`)."""
+    _at, records, rack = _room(root, context)
+    tool = _empty_record(records, len(rack.records)).get(_k("MultitoolData"))
+    if not isinstance(tool, dict):
+        raise EditError("Savecraft could not read the multi-tool rack storage of that save, so "
+                        "nothing was changed.")
+    return tool
+
+
+def put(root: dict, tool: dict, context: str = "base", *, shown_name: str = "",
+        type_of=None, what: str = "") -> Edit:
+    """The edit (worded ``what``) that puts the multi-tool ``tool``, a carried tool's whole
+    entry from elsewhere (a paste), into the first free place of the rack storage, as
+    :func:`store` writes one; the save's carried tools stay as they are. The rack's rules are
+    :func:`store`'s: a rack with room and no gap, a tool with something in its Store and no
+    egg's item. ``shown_name`` and ``type_of`` as :func:`store` takes them."""
+    at, records, rack = _room(root, context)
+    if not multitools.filled(tool):
+        raise EditError("That is no multi-tool, so nothing goes into the rack.")
+    model = api.get(tool, "Resource", "Filename")
+    if isinstance(model, str) and multitools.NPC_STAFF in model.upper():
+        # Take out leaves one alone: one put in could not come back out
+        raise EditError("This is an NPC's staff, which the game never loads, so it does not go "
+                        "into the rack.")
+    if not api.items(api.get(tool, "Store"), "Slots"):
+        raise EditError("This multi-tool has nothing in its Store, and the game drops such a "
+                        "multi-tool when it comes back out of the rack. Put an item in its "
+                        "Store first.")
+    if copies.holds_egg(tool):
+        raise EditError("This multi-tool holds an egg's item: take the egg out first (Egg out, "
+                        "on the Assets page).")
+    name = shown_name or _text(api.get(tool, "Name"))
+    return Edit(what or f"put {_quoted(name, 'a multi-tool')} in the rack",
+                (_put_at(at, records, len(rack.records), tool, name, type_of),))
+
+
 def store(root: dict, index: int, context: str = "base", *, shown_name: str = "",
           type_of=None) -> Edit:
     """The edit that puts the multi-tool ``Multitools[index]`` into the rack storage, as the
@@ -203,15 +268,6 @@ def store(root: dict, index: int, context: str = "base", *, shown_name: str = ""
         raise EditError("This multi-tool holds an egg's item: take the egg out first (Egg out, "
                         "on the Assets page).")
     n = len(rack.records)
-    record = _empty_record(records, n)
-    record[_k("MultitoolData")] = _copy.deepcopy(tool)
-    record[_k("ArchivedName")] = name
-    inv_class = api.get(tool, "Store", "Class")
-    if isinstance(inv_class, dict):
-        record[_k("ArchivedInventoryClass")] = _copy.deepcopy(inv_class)
-    model = _text(api.get(tool, "Resource", "Filename"))
-    kind = (type_of(model, _seed(tool)) if type_of is not None else None) or FALLBACK_TYPE
-    record[_k("WeaponClass")] = json.loads(api.dumps_named({"WeaponStatClass": kind}))
     # out of the list with no gap left: the later ones move down a place, the save's own empty
     # entry to the end (as a move to another save does, copies.move_asset)
     own = next((t for t in reversed(tools) if not multitools.filled(t)), None)
@@ -220,7 +276,7 @@ def store(root: dict, index: int, context: str = "base", *, shown_name: str = ""
         own = {k: v for k, v in own.items() if k in tool}
     kept = tools[:index] + tools[index + 1:] + [own]
     # only the places that change, so the window's dots mark those
-    changes = [api.Replace(at + (LIST, n), _raw(record))] + [
+    changes = [_put_at(at, records, n, tool, name, type_of)] + [
         api.Replace(at + (multitools.LIST, k), _raw(kept[k]))
         for k in range(index, len(tools)) if kept[k] != tools[k] or k == index]
     active = api.get(psd, multitools.ACTIVE)

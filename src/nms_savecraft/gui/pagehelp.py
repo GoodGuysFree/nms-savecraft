@@ -77,6 +77,8 @@ TIPS: dict[str, tuple[str, tuple[str, ...]]] = {
         "to 18).",
         ("Select a save at the top.",
          "**Store in the rack** and **Take out** move one between them. Dragging works too.",
+         "Ctrl+C copies the multi-tool selected; Ctrl+V pastes it into the empty slot or the "
+         "rack selected, in any save.",
          "Right-click a multi-tool for what you can do with it.")),
     "companions": (
         "A save's companions, its battle team and its eggs.",
@@ -95,6 +97,7 @@ TIPS: dict[str, tuple[str, tuple[str, ...]]] = {
         "Each save: rename it, set currencies, travel, fix missions and more.",
         ("Select a save in the list, then click a button above it. Right-click a save for the "
          "same.",
+         "**Copy title and banner**, then select saves and press Ctrl+V to paste them.",
          "**Duplicate as a new playthrough...** is written at once, with no undo.")),
     "history": (
         "Earlier versions of a save, as the vault keeps them.",

@@ -76,7 +76,8 @@ FROM_OTHER = "From the slot's other save: one at a time, from its card"
 #: Why one of a slot's other save has none of the several's actions but its copy (S47).
 IN_OTHER = "it is in the slot's other save: copy it into the save that loads first"
 #: Where a clip the Assets page does not paste is pasted.
-PASTED_ON = {"corvette-design": "the Ship slots page", "items": "the Inventories page"}
+PASTED_ON = {"corvette-design": "the Ship slots page", "items": "the Inventories page",
+             "save": "the Saves page"}
 #: The bar's button and the right-click menus' entry.
 IMPORT_WORDS = "Import from a file..."
 COLUMNS = [("name", "Name", 170), ("loads", "(!)", 95), ("kind", "Kind", 100), ("type", "Type", 120), ("cls", "Class", 46),
@@ -1172,6 +1173,31 @@ class AssetsPage(ttk.Frame):
         found = {(c.place, c.asset.context) for c in self.chosen() if c.load != "other"}
         return next(iter(found)) if len(found) == 1 else None
 
+    def paste_check(self, clip) -> str | None:
+        """Whether ``clip`` goes into the save of the rows selected (clipboard.light): None
+        with no row selected, or rows of more than one save (Ctrl+V asks which), "" when it
+        does, else why not, as Ctrl+V's paste refuses that save before anything changes
+        (actions.copy_many, itemactions.paste_ship). Kept for the clip, the read and the save:
+        another row of the same save asks nothing again."""
+        into = self.paste_into()
+        if clip is None or into is None:
+            return None
+        kept = getattr(self, "_paste_checked", None)
+        if kept is not None and kept[0] is clip and kept[1] is self.snap and kept[2] == into:
+            return kept[3]
+        if clip.kind == clipboard.ASSETS:
+            why = actions.target_why(self.app, into[0]) or actions.several_why(
+                self.app, list(clip.payload), actions._target_why)(*into)
+        elif clip.kind in itemactions.SHIPS:
+            why = actions.target_why(self.app, into[0]) or itemactions.ship_target_why(
+                self.app)(*into)
+        else:
+            page = PASTED_ON.get(clip.kind) or clipboard.PAGES.get(clip.kind, "another page")
+            why = (f"the clipboard holds {clipboard.KIND_WORDS.get(clip.kind, clip.kind)}: "
+                   f"paste {'them' if clip.kind == 'items' else 'it'} on {page}")
+        self._paste_checked = (clip, self.snap, into, why)
+        return why
+
     def paste(self) -> object:
         """Ctrl+V: the assets on the clipboard copied into the save selected
         ("Ctrl+V on Assets pastes them all into the save selected"), as Copy to another
@@ -1191,7 +1217,7 @@ class AssetsPage(ttk.Frame):
             return actions.copy_many(self.app, list(clip.payload), into=into, paste=True)
         if clip.kind in itemactions.SHIPS:
             return itemactions.paste_ship(self.app, clip, into)
-        page = PASTED_ON.get(clip.kind, "another page")
+        page = PASTED_ON.get(clip.kind) or clipboard.PAGES.get(clip.kind, "another page")
         self.app.set_status(f"Nothing pasted: the clipboard holds "
                             f"{clipboard.KIND_WORDS.get(clip.kind, clip.kind)}: paste "
                             f"{'them' if clip.kind == 'items' else 'it'} on {page}.")
@@ -1248,6 +1274,9 @@ class AssetsPage(ttk.Frame):
         self._on_select()                           # the card, in the new look
 
     def _on_select(self, _e=None) -> None:
+        check = getattr(self.app, "clip_check_soon", None)
+        if check is not None:
+            check()                             # the clipboard line's colour
         sel = self.tree.selection()
         if len(sel) > 1:                    # "clear the asset card, no?"
             self.card(None, self.detail, none=f"{len(sel)} selected")

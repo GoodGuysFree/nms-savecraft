@@ -295,14 +295,51 @@ def test_new_seed_changes_the_seed_and_cancel_keeps_nothing(editor):
     assert seen["changed"] and got is None
 
 
-def test_enter_changes_and_nothing_changed_is_said(editor):
-    """Enter did nothing in Edit ship, and Change with nothing changed
-    closed it in silence."""
+def test_change_is_greyed_until_something_differs(editor):
+    """Opened, Change is greyed; each kind of choice turns it on, and the ship's own back off."""
     page = _page(editor)
     s = shipeditor.read(page.root, "base", 0)
-    _drive(editor, lambda win: win.parts["enter"]())
-    assert editship.dialog(editor, s, "Swift", None) is None
-    assert editor.status_text.get() == "Nothing was changed."
+    seen = []
+
+    def steps(win):
+        change = win.parts["change"]
+
+        def on() -> bool:
+            win.update()
+            return change.instate(["!disabled"])
+        seen.append(("opened", on()))
+        for key, other in (("name_box", "Another"), ("seed", "0x00000000DEADBEEF")):
+            box = win.parts[key]
+            was = box.get()
+            box.delete(0, "end")
+            box.insert(0, other)
+            seen.append((key, on()))
+            box.delete(0, "end")
+            box.insert(0, was)
+            seen.append((f"{key} back", on()))
+        box = win.parts["seed"]                     # what cannot be taken: Change says why
+        box.insert("end", "zz")
+        seen.append(("seed wrong", on()))
+        win.parts["cancel"].invoke()
+    _drive(editor, steps)
+    editship.dialog(editor, s, "Swift", None)
+    assert seen == [("opened", False), ("name_box", True), ("name_box back", False),
+                    ("seed", True), ("seed back", False), ("seed wrong", True)]
+
+
+def test_enter_changes_and_does_nothing_with_nothing_changed(editor):
+    """Enter did nothing in Edit ship; with nothing changed it presses nothing: Change is
+    greyed, and the window stays."""
+    page = _page(editor)
+    s = shipeditor.read(page.root, "base", 0)
+    stayed = []
+
+    def steps(win):
+        win.parts["enter"]()
+        stayed.append(bool(win.winfo_exists()))
+        win.parts["cancel"].invoke()
+    _drive(editor, steps)
+    assert editship.dialog(editor, s, "Swift", None) is None and stayed == [True]
 
     def typed(win):
         win.parts["seed"].delete(0, "end")

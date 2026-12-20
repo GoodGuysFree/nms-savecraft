@@ -12,7 +12,7 @@ def _buttons(page):
 
 def test_a_wide_window_has_every_button_on_one_line(app):
     app.deiconify()                         # shown (on the hidden desktop)
-    app.geometry("2200x800")
+    app.geometry("3000x800")
     page = app.show("saves")
     app.update()
     buttons = _buttons(page)

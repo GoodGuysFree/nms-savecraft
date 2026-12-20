@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 from nms_save_vault.core import api, testing
 
@@ -222,3 +224,23 @@ def test_the_cells_of_another_block_are_ordered_by_where_they_are_drawn():
     cells = [(0, 0, -110), (1, 0, -110), (0, 0, 0), (1, 0, 0)]
     first = pages_inventory.icon_order(cells, view=(0, 0, 200, 100), step=55, cell=50)
     assert first == [(0, 0, 0), (1, 0, 0), (0, 0, -110), (1, 0, -110)]
+
+
+@pytest.mark.parametrize("chosen", ["Inventory", "Inventory_TechOnly"])
+def test_the_class_badges_show_whichever_inventory_is_chosen(app_data, monkeypatch, chosen):
+    """With the ship's general inventory chosen, its technology above lost its class badges."""
+    from nms_savecraft.gui import pages_inventory
+    app, _read, _ready = app_data
+    page = _show(app, "ship", 0, chosen)
+    plain, drawn = page.shown_item, []
+
+    def shown(slot_, inv=None):
+        item = plain(slot_, inv)
+        return SimpleNamespace(**{n: getattr(item, n, None) for n in dir(item)
+                                  if not n.startswith("_")} | {
+            "cls": "S" if slot_.item == "JET1" else None})
+    monkeypatch.setattr(page, "shown_item", shown)
+    monkeypatch.setattr(pages_inventory, "_badge",
+                        lambda cv, left, bottom, letter, font, tags: drawn.append(tags[-1]))
+    page.draw()
+    assert [t[-8:] for t in drawn] == ["class0_0", "class1_0"]

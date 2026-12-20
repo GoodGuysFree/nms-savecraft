@@ -161,21 +161,23 @@ def _real_draft() -> dict:
             "Objects": [{"ObjectID": i, "Timestamp": 1_790_000_000 + n} for n, i in enumerate(ids)]}
 
 
-def test_a_draft_shows_the_parts_the_game_shows_and_counts_all_toward_the_limit():
+def test_a_draft_shows_the_parts_the_game_shows_and_what_counts_toward_the_limit():
     """"Workshop draft: 173 parts" used to be said where the game's "Resume previous design"
-    shows 3: all but BIGGSCONNECTOR and U_PARAGON are shown; all 173 count toward 21,000."""
+    shows 3: all but BIGGSCONNECTOR and U_PARAGON are shown; up to 7.15 all 173 count toward
+    21,000, from 7.16 on 4: the grid does not."""
     root = root_with(_real_draft())
     (draft,) = api.items(_psd(root), "PersistentPlayerBases")
-    assert construction.base_parts(draft) == 173
+    assert construction.base_parts(draft) == 4
+    assert construction.base_parts(draft, apart=False) == 173
     assert construction.shown_parts(draft) == 3
     (d,) = shipslots.slots_of(root, "base").drafts
-    assert (d.parts, d.shown) == (173, 3)
+    assert (d.parts, d.shown) == (4, 3)
 
 
 def test_draft_words_say_the_parts_shown_and_what_counts():
     from nms_savecraft.gui.pages_shipslots import draft_words
-    assert draft_words(shipslots.Draft(8, 173, None, 3)) == (
-        "3 parts (173 count toward the limit, with the workshop's build grid).")
+    assert draft_words(shipslots.Draft(8, 4, None, 3)) == (
+        "3 parts (4 count toward the limit, with the workshop's own hidden parts).")
     assert draft_words(shipslots.Draft(8, 9, None, 9)) == "9 parts."
 
 

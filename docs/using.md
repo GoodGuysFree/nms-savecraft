@@ -74,9 +74,14 @@ Savecraft edits your No Man's Sky saves on this computer: ships, inventories, ba
 
 ## Inventories
 
-- Drag a stack to move it. Ctrl+click to select several.
+- Drag a stack to move it. Ctrl+click to select several, and to unselect one of them. A click on
+  a slot that isn't selected selects only that one.
+- Several stacks you selected stay selected when you go to another inventory and come back.
 - Drag a technology package onto an empty technology slot to install it there, or an installed
-  technology onto an empty general slot to pack it, as Paste does.
+  technology onto an empty general slot to pack it, as Paste does. Several selected move
+  together.
+- Some technology can't be packed: the game keeps it installed. When you paste or drag several,
+  Savecraft leaves that out, moves or copies the rest, and names what it left out.
 - Right-click a slot for everything else: remove, recharge, fill, repair, supercharge and more.
 - **Supercharge this slot** works on any open technology slot. Past the number the game itself
   gives (a ship, multi-tool or freighter: C 1, B 2, A 3, S 4), or outside the game's own corner,
@@ -190,6 +195,8 @@ These are on the asset's card and its right-click menu.
 - A save on an expedition shows the expedition's multi-tools and rack. **Game** at the top switches to its main game and back.
 - **Store in the rack** and **Take out** move one between them. Dragging works too.
 - The multi-tool in use stays out.
+- **Copy to clipboard** (Ctrl+C) copies a carried or a stored multi-tool. **Paste...** (Ctrl+V), with an empty slot selected, puts it into this save or another one, in its first empty slot (the multi-tools you carry stay together). It is checked as **Import from a file...** checks a file, and fitted to the save's game version the same way. It waits on the Changes page until you apply it.
+- With the rack selected (a stored multi-tool, or its empty place after them), **Paste...** (Ctrl+V, or the button above the rack) puts the copied multi-tool into the rack's first free place instead, as **Store in the rack** puts one there, with the same checks. The rack must have room, and the multi-tool something in its Store.
 - **Make translucent** makes a Voltaic Staff see-through, an orange hologram. Not tested in the game yet.
 
 ## Eggs/Companions
@@ -227,11 +234,13 @@ These are on the asset's card and its right-click menu.
 - **Fix a mission...** moves a stuck mission back or forward, finishes it, or restarts it.
 - **Learn from another save...** teaches this save what another of your saves knows.
 - **Copy a settlement or song...** copies a settlement or a ByteBeat song to another save.
+- **Copy title and banner** puts the save's title and banner (icon and colours) on the clipboard. Select one save or more and **Paste title and banner** (Ctrl+V) uses them in each; **Copy title and banner to other saves...** picks the saves in a list (Ctrl+click or Shift+click picks several). They go into the part of each save the game loads: the expedition while one is played, else the main game. Each save is its own change; a save that cannot take them is left out and named. Nothing is unlocked for the account: a banner icon the save has not unlocked shows a padlock in the game's banner list. A banner is not pasted from or into a save of game 7.13 or older. How the banner looks in the game is not yet tried there.
+- Assets copied on the **Assets** page (Ctrl+C) can be pasted into several saves too: select them here and press **Ctrl+V**. Each asset goes into the part of each save the game loads; a save without room for them is left out and named.
 - **Duplicate as a new playthrough...** copies a save into an empty slot as a separate save (Steam and GOG).
 - Duplicate is written at once, with no undo.
 - **Unlock a pilot slot** and **Unlock purple systems**.
 - **Raw view...** shows the save's raw data. It only reads.
-- **Base parts** shows how close each save is to the game's limit of 21,000.
+- **Base parts** shows how close each save is to the game's limit of 21,000. From game version 7.16 on, the corvette workshop's hidden build grid no longer counts toward it.
 
 ## Moving things between saves
 
@@ -247,9 +256,9 @@ These are on the asset's card and its right-click menu.
 
 - **Park in storage** takes a ship, corvette, multi-tool, pilot, companion, frigate or egg out of its save to make room. An egg goes with its item. It is kept in the vault, with any notes you add.
 - On the Inventories page, **Park in storage** keeps a stack, or the stacks selected, here too. **Fetch back...** puts it into an inventory you choose, onto a stack of the same item first.
-- The Storage page lists what you parked: which save and game version it came from, and when.
+- The Storage page lists what you parked: which save and game version it came from, and when. Select one to see its picture, as on the Assets page; an egg or a stack shows its icon. A base has no picture.
 - **Fetch back...** puts it into a save you choose, also one of another game version, when that save can take it.
-- A planet or space base can be parked too: it leaves its planet with its teleporter and the ground under it, and **Fetch back...** puts it where it stood. Not tested in the game yet.
+- A planet or space base can be parked too: it leaves its planet with its teleporter and the ground under it, and **Fetch back...** puts it where it stood. A space base has not been tried in the game yet.
 - Right-click it for **Notes...**, **Export to a file...** and **Delete from storage...**.
 - Each full backup keeps a copy of your storage too (turn it off in Settings: **Back up the asset storage with full backups**). **Put back an older storage...** puts one back.
 - Parking and fetching back wait for **Apply All Changes**, like any change.
@@ -269,7 +278,7 @@ These are on the asset's card and its right-click menu.
 - Lists every earlier version of a save that the vault keeps.
 - Compare two versions to see what changed: Ctrl+click the second, or right-click one for **Compare to...** and click the other.
 - With one version selected, right-click another for **Compare with the one selected**.
-- **Get it back into the save now** brings back something that went.
+- **Get it back into the save now** brings back something that went. For something from an expedition, it asks whether it goes into the main game or the expedition the save is on now.
 - Right-click a version to **Pin** it, so Thin the vault never deletes it.
 - **Thin the vault...** deletes old backups. It shows you the list first, and you can untick any.
 
