@@ -3,6 +3,30 @@
 What changed in each release of NMS Savecraft, the newest first. Savecraft shows the same on
 its Changelog page, and the first time a new version starts it shows what's new.
 
+## 0.1.4 - 2026-12-23
+
+- Fix a mission shows missions as the game's log does.
+  - Missions are named as the log names them: title, subtitle and the current objective,
+    with a settlement's name filled in. No more stage numbers.
+  - Missions whose title the game picks from several (mission-board missions) are listed
+    now, with the title the game shows.
+  - Select a mission to see its steps: done, where it is now, and still to do, with what
+    each gives. Select a step and press Move mission here to go back or on to it. Show all
+    steps lists every stage.
+  - The game's own repairs are offered only where the save is missing what one gives, and
+    are named by what they give. Repairs for an expedition no longer show in a main game.
+- macOS: Savecraft says why it does not start.
+  - When macOS opens the app from a temporary copy, or the app was moved out of its folder,
+    Savecraft asks for its folder and offers to clear the download mark on it.
+  - On an Intel Mac it says the kit is for Apple silicon. If Savecraft stops with an error,
+    a window says so, and ~/Library/Logs/NMS Savecraft/launch.log says what happened.
+- Pastes and copies leave out what cannot go.
+  - Pasting or dragging several technologies now also leaves out one the target has installed
+    already, or a second of the same kind, and pastes the rest. The status line names each
+    one left out, and why.
+  - Copying several stacks leaves out a damaged slot or an egg's item instead of refusing the
+    whole copy.
+
 ## 0.1.3 - 2026-12-20
 
 - The clipboard line shows if a paste fits.

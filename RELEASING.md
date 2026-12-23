@@ -110,7 +110,9 @@ uv run python tools/release.py test --gamedata <game-data export>
 It runs the full suite and then the slow suite (`-m slow`), both with 4 workers through
 `tools/hidden_desktop.py`, with `NMS_SAVECRAFT_TEST_GAMEDATA` set (never
 `NMS_SAVECRAFT_GAMEDATA`), and prints each one's counts and failures. Both must pass. The slow
-tests read copies of the real saves and the vault, and the game-data export, read-only. On
+tests read copies of the real saves and the vault, and the game-data export, read-only. A test
+that takes over 150 seconds is stopped and counted as failed, by name; the log in
+`dist\release-tests` shows where it stood. On
 a pass it records the tree tested (`dist\release-<version>-tested.txt`): the kits are built
 only from that tree, so no further full run is needed. Change anything and run it again.
 

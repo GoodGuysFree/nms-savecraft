@@ -2439,10 +2439,11 @@ class InventoriesPage(ttk.Frame):
             return None
         cells, where, data = self.picked_cells(), tuple(c.where), self._data()
         store = self.app.held                   # read here, never on the work's thread
+        skipped: list = []                      # an egg's item, a damaged slot: left out
         try:
             root = actions.busy(self.app, "Reading the save...",
                                 lambda: writer.root_now(store, live_save.place))
-            stacks = itemclip.copy_stacks(root, where, cells, data)
+            stacks = itemclip.copy_stacks(root, where, cells, data, skipped)
         except edits.EditError as exc:
             messagebox.showinfo("Copy", str(exc), parent=self)
             return None
@@ -2460,9 +2461,12 @@ class InventoriesPage(ttk.Frame):
         clip = clipboard.Clip(itemclip.KIND, stacks, itemclip.words(stacks, data), source,
                               base_version=version, place=live_save.place,
                               origin=("inventories", live_save.place, c.context, c.owner, c.index,
-                                      c.field, tuple(sorted(cells)), owner_key))
+                                      c.field, tuple(sorted(cells - {
+                                          (s.x, s.y) for s in c.slots if skipped
+                                          and (ie._egg(s) or ie.placeholder(s))})), owner_key))
         self.app.clipboard.copy(clip)
-        self.app.set_status(f"Copied {itemclip.words(stacks, data)} to the clipboard.")
+        self.app.set_status(f"Copied {itemclip.words(stacks, data)} to the clipboard."
+                            + (f" {itemclip.left_words(skipped)}" if skipped else ""))
         return clip
 
     def _origin_index(self, place, context, owner, index, owner_key):
@@ -2534,7 +2538,10 @@ class InventoriesPage(ttk.Frame):
                                           newer=newer, where=where) if fit else (clip.payload, "")
             edit = itemclip.paste(root, where, at, stacks, data,
                                   same_save=clip.place == place, empty_only=empty_only)
-            stacks, left[:] = itemclip.packable(ie.inventory(root, where), stacks, data)
+            dst = ie.inventory(root, where)
+            stacks, left[:] = itemclip.packable(
+                dst, stacks, data, ie.owner_pair(dst, api.inventories_of(root)),
+                ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None)
             made[:] = [(CELL, *where, x, y) for x, y in itemclip.spots(
                 ie.inventory(root, where), at, stacks, empty_only)]
             if ask:

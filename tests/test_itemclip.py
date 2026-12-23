@@ -87,8 +87,12 @@ def test_copy_refuses_an_egg_and_a_damaged_slot_but_takes_technology():
     tech = slot("LAUNCHER", 100, 3, kind="Technology")
     damaged = slot("SHIPSLOT_DMG3", 1, 4, kind="Technology")
     root = _root(_inv(slot("OXYGEN", 250, 0), egg, tech, damaged))
+    skipped = []                         # among others: left out, and said (GGF 2026-12-23)
+    assert [s.item for s in itemclip.copy_stacks(root, _where(root), [(0, 0), (2, 0)], None,
+                                                 skipped).stacks] == ["OXYGEN"]
+    assert skipped and "egg" in skipped[0][1]
     with pytest.raises(EditError, match="egg"):
-        _clip(root, [(0, 0), (2, 0)])
+        _clip(root, [(2, 0)])
     assert [s.item for s in _clip(root, [(3, 0)]).stacks] == ["LAUNCHER"]
     with pytest.raises(EditError, match="damaged slot"):
         _clip(root, [(4, 0)])

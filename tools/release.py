@@ -49,6 +49,10 @@ KITS = ("windows.zip", "linux-x86_64.tar.gz", "macos-arm64.tar.gz")
 SUMS = {"windows.zip": "<zip sha256>", "linux-x86_64.tar.gz": "<linux sha256>",
         "macos-arm64.tar.gz": "<macos sha256>"}
 WORKERS = "4"
+#: The longest one test may take, in seconds: then its worker prints where every thread stands
+#: and ends, and the test is reported as failed by name (one that never ended once held a
+#: release for an hour).
+TEST_LIMIT = 150
 #: The first version whose updater takes update kits: one from an older version has no use.
 FIRST_WITH_KITS = (0, 1, 2)
 
@@ -325,7 +329,10 @@ def pytest_run(root: Path, name: str, extra: list[str], env: dict, out: Path) ->
     xml = out / f"{name}.xml"
     log = out / f"{name}.log"
     cmd = [py, root / "tools" / "hidden_desktop.py", py, "-m", "pytest", "-n", WORKERS,
-           "-p", "no:cacheprovider", "-q", f"--junitxml={xml}", *extra]
+           "-p", "no:cacheprovider", "-q", f"--junitxml={xml}",
+           "-o", f"faulthandler_timeout={TEST_LIMIT}",
+           "-o", "faulthandler_exit_on_timeout=true", *extra]
+    xml.unlink(missing_ok=True)         # never an earlier run's results
     started = _dt.datetime.now()
     with open(log, "w", encoding="utf-8") as fh:
         rc = subprocess.run([str(c) for c in cmd], cwd=root, env=env, stdout=fh,

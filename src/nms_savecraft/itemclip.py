@@ -69,22 +69,29 @@ class Stacks:
 
 
 def copy_stacks(root: dict, where: tuple, cells: Iterable[tuple[int, int]],
-                data: GameData | None) -> Stacks:
+                data: GameData | None, skipped: list | None = None) -> Stacks:
     """The stacks at ``cells`` of the inventory at ``where`` of the decoded save ``root``;
-    empty cells are left out. Refused when none holds a stack, or one holds an egg's item or a
-    damaged slot's placeholder."""
+    empty cells are left out, and so are an egg's item and a damaged slot's placeholder
+    among others ((name, why) of each added to ``skipped``). Refused when none holds a stack,
+    or all of them are such."""
     inv = ie.inventory(root, where)
     held = {(s.x, s.y): s for s in inv.slots if s.item and s.x is not None and s.y is not None}
     picked = sorted((held[c] for c in set(cells) if c in held), key=lambda s: (s.y, s.x))
     if not picked:
         raise EditError("Pick a stack first (Ctrl+click picks more than one).")
-    for s in picked:
-        if ie._egg(s):
+    whys = ["an egg's item goes only with its egg" if ie._egg(s)
+            else "a damaged slot is the slot's damage, not a technology" if ie.placeholder(s)
+            else "" for s in picked]
+    if all(whys):
+        if ie._egg(picked[0]):
             raise EditError("An egg's item goes only with its egg (Copy or Move, on the egg's "
                             "card): it is not copied here.")
-        if ie.placeholder(s):
-            raise EditError("A damaged slot is not copied: it is the slot's damage, not a "
-                            "technology.")
+        raise EditError("A damaged slot is not copied: it is the slot's damage, not a "
+                        "technology.")
+    if skipped is not None:
+        skipped.extend((ie._label(data, s.item, s.kind), why)
+                       for s, why in zip(picked, whys) if why)
+    picked = [s for s, why in zip(picked, whys) if not why]
     x0, y0 = min(s.x for s in picked), min(s.y for s in picked)
     stacks = tuple(Stack(_copy.deepcopy(ie._node(root, ie._where_slot(inv, s))), s.item, s.kind,
                          s.amount, s.max_amount, s.x - x0, s.y - y0) for s in picked)
@@ -177,35 +184,52 @@ def _technology(dst: api.Inventory, stack: Stack, data: GameData | None, x: int,
     return (why, None, None) if why else ("", package, None)
 
 
-def _stays(dst: api.Inventory, item: str | None, kind: str | None, node: object,
-           data: GameData | None) -> bool:
-    """Whether it is a technology that stays installed: into ``dst``, an inventory for items, it
-    would go as its package, and the game packs none of it."""
-    if ie.installs_into(dst) or dst.owner == "grave":
-        return False
-    tech = ie.tech_of(item, kind, data)
-    # one whose rules are not known is not said to stay: its paste is refused, with why
-    return tech is not None and not tech.packaged \
-        and ie.pack_refused(tech, node, data) not in ("", ie._NO_RULES)
+#: Why a technology cannot go somewhere that says Savecraft does not know: the paste is refused
+#: whole, with why, never left out quietly.
+_UNKNOWN = (ie._NO_RULES, "Savecraft cannot tell what this technology is.")
 
 
-def packable(dst: api.Inventory, clip: Stacks, data: GameData | None
-             ) -> tuple[Stacks, tuple[str, ...]]:
-    """``clip`` without the technology the game does not pack, and the names of what is left
-    out: the others are pasted into ``dst`` all the same. When nothing would be left, the clip
-    as it is: its paste is refused, with why."""
-    stay = [_stays(dst, s.item, s.kind, s.node, data) for s in clip.stacks]
-    if not any(stay) or all(stay):
+def _left_out(dst: api.Inventory, stacks, data: GameData | None, pair=(),
+              ship_class: str | None = None) -> list:
+    """For each of ``stacks`` (a Stack, or (item, kind, node)), in order, why the technology
+    cannot go into ``dst`` ("" when it can, or is no technology): the game does not pack it,
+    or ``dst`` does not install it (one installed there already, or by one before it). A
+    reason that only says Savecraft does not know is "": that paste is refused whole."""
+    adding, out = [], []
+    for s in stacks:
+        stack = s if isinstance(s, Stack) else Stack(s[2], s[0], s[1], 1, 1, 0, 0)
+        tech = _technology(dst, stack, data, 0, 0, pair, ship_class, adding)
+        if tech is None:
+            out.append("")
+            continue
+        why = tech[0]
+        if why in _UNKNOWN or dst.owner == "grave":
+            why = ""
+        if not why and tech[2] is not None:
+            adding.append(tech[2])
+        out.append(why)
+    return out
+
+
+def packable(dst: api.Inventory, clip: Stacks, data: GameData | None, pair=(),
+             ship_class: str | None = None) -> tuple[Stacks, tuple[tuple[str, str], ...]]:
+    """``clip`` without the technology that cannot go into ``dst`` (the game does not pack it,
+    or ``dst`` does not install it), and (name, why) of each left out: the others are pasted
+    all the same. When nothing would be left, the clip as it is: its paste is refused, with
+    why."""
+    whys = _left_out(dst, clip.stacks, data, pair, ship_class)
+    if not any(whys) or all(whys):
         return clip, ()
-    return (replace(clip, stacks=tuple(s for s, no in zip(clip.stacks, stay) if not no)),
-            tuple(ie._label(data, s.item, s.kind) for s, no in zip(clip.stacks, stay) if no))
+    return (replace(clip, stacks=tuple(s for s, why in zip(clip.stacks, whys) if not why)),
+            tuple((ie._label(data, s.item, s.kind), why) for s, why in zip(clip.stacks, whys)
+                  if why))
 
 
-def left_words(names: Iterable[str]) -> str:
-    """What was left out, as the status line says it ("" when nothing was)."""
-    names = list(names)
-    return (f"Left out, as the game does not pack {'it' if len(names) == 1 else 'them'}: "
-            f"{_named(names)}.") if names else ""
+def left_words(left: Iterable) -> str:
+    """What was left out, as the status line says it ("" when nothing was): each its name and
+    why, or names alone."""
+    parts = [f"{x[0]} ({x[1].rstrip('.')})" if isinstance(x, tuple) else str(x) for x in left]
+    return f"Left out: {'; '.join(parts)}." if parts else ""
 
 
 def _spot_why(inv: api.Inventory, x: int, y: int) -> str:
@@ -263,7 +287,7 @@ def preview(inv: api.Inventory, at: tuple[int, int], clip: Stacks, data: GameDat
     ``pair`` (the owner's other inventory) and ``ship_class``: what tells whether technology
     may be installed there (:func:`inventory_edits.install_refused`)."""
     out, adding = [], []
-    clip, _left = packable(inv, clip, data)         # as the paste leaves them out
+    clip, _left = packable(inv, clip, data, pair, ship_class)   # as the paste leaves them out
     places = spots(inv, at, clip, empty_only)
     # Shift+V would refuse: fewer empty slots than stacks
     short = (f"{len(places)} empty slots for {len(clip.stacks)} stacks"
@@ -521,8 +545,11 @@ def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, 
     if not isinstance(slots, list):
         raise EditError("Savecraft could not find this inventory where it expected it in the "
                         "save. Nothing was moved.")
-    going = [f for f in found if not _stays(dst, f[1].item, f[1].kind, ie._node(
-        root, ie._where_slot(src, f[1])), data)]
+    pair = ie.owner_pair(dst, api.inventories_of(root))
+    kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
+    whys = _left_out(dst, [(s.item, s.kind, ie._node(root, ie._where_slot(src, s)))
+                           for _i, s in found], data, pair, kind)
+    going = [f for f, why in zip(found, whys) if not why]
     found = going or found              # none goes: refused below, with why
     places = [(s.x + x - dragged.x, s.y + y - dragged.y) for _i, s in found]
     if any(_spot_why(dst, *at) for at in places):
@@ -560,15 +587,19 @@ def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, 
         f"{ie._name(src, root)} into {ie._name(dst, root)}", tuple(changes), ask))
 
 
-def staying(root: dict, refs: list, where: tuple, data: GameData | None) -> list[str]:
-    """The names of what :func:`move_many_across` leaves where it is: the game does not pack
-    it."""
-    dst, names = ie.inventory(root, where), []
-    for ref in refs:
-        src, slot = ie._slot(root, ref)
-        if _stays(dst, slot.item, slot.kind, ie._node(root, ie._where_slot(src, slot)), data):
-            names.append(ie._label(data, slot.item, slot.kind))
-    return names
+def staying(root: dict, refs: list, where: tuple, data: GameData | None) -> list:
+    """(name, why) of what :func:`move_many_across` leaves where it is: it cannot go there
+    (the game does not pack it, or the inventory does not install it); none when all would
+    stay (that move is refused)."""
+    dst = ie.inventory(root, where)
+    found = [ie._slot(root, ref) for ref in refs]
+    pair = ie.owner_pair(dst, api.inventories_of(root))
+    kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
+    whys = _left_out(dst, [(s.item, s.kind, ie._node(root, ie._where_slot(src, s)))
+                           for src, s in found], data, pair, kind)
+    if all(whys):
+        return []
+    return [(ie._label(data, s.item, s.kind), why) for (_src, s), why in zip(found, whys) if why]
 
 
 def paste(root: dict, where: tuple, at: tuple[int, int] | None, clip: Stacks,
@@ -581,7 +612,9 @@ def paste(root: dict, where: tuple, at: tuple[int, int] | None, clip: Stacks,
     :func:`inventory_edits.known_max` by default. Technology the game does not pack is left out
     where it would go packed (:func:`packable`); the rest all or nothing: refused with why."""
     dst = ie.inventory(root, where)
-    clip, _left = packable(dst, clip, data)
+    clip, _left = packable(dst, clip, data, ie.owner_pair(dst, api.inventories_of(root)),
+                           ie.ship_class(data, ie.model_of(root, dst))
+                           if dst.owner == "ship" else None)
     limit = most or ie.known_max
     places = spots(dst, at, clip, empty_only)
     if len(places) < len(clip.stacks):

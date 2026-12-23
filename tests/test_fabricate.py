@@ -189,7 +189,13 @@ def test_a_built_ship_rolls_its_parts_again(editor, tmp_path):
         seen["make"] = win.parts["make_fabricator"].winfo_ismapped()
         for _ in range(8):                  # some roll differs from its own parts
             win.parts["random_parts"].invoke()
-        win.parts["change"].invoke()
+        # rolls that came back to its own parts leave Change greyed (nothing differs): then
+        # Cancel, or the window would wait for ever (it held a release run once)
+        win.update()
+        if win.parts["change"].instate(["disabled"]):
+            win.parts["cancel"].invoke()
+        else:
+            win.parts["change"].invoke()
     _drive(editor, steps)
     got = editship.dialog(editor, s, "Swift", fab)
     assert not seen["make"]

@@ -80,8 +80,12 @@ def test_an_exclusive_stat_technology_after_one_of_its_stat_in_the_same_paste(da
                                       slot(_hashed("FISHLASER") + "#00000", 1, kind="Product",
                                            amount=1, most=1)))
     clip = _clip(root, CHEST, [(0, 0), (1, 0)], data)       # Fishing Rig 2, then Fishing Rig
-    with pytest.raises(EditError, match="Uninstall"):
-        _paste(root, TOOL, (0, 0), clip, data)
+    dst = ie.inventory(root, TOOL)
+    kept, left = itemclip.packable(dst, clip, data, ie.owner_pair(
+        dst, api.inventories_of(root)))
+    assert len(kept.stacks) == 1 and "Uninstall" in left[0][1]      # the second left out
+    after = _after(root, _paste(root, TOOL, (0, 0), clip, data))
+    assert len([s for s in ie.inventory(after, TOOL).slots if s.item]) == 1
 
 
 # --- a _SPEC variant was refused where its plain one was installed -------------

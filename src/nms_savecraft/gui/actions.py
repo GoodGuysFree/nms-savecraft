@@ -1771,10 +1771,11 @@ def _mission_edit(chosen, data, make):
 
 
 def fix_mission(app, place: Place) -> held.Change | None:
-    """Move a running mission of the save at ``place`` back or on a stage, finish it,
-    restart it, or run one of the game's own repair missions again (user need 14;
-    the game's data): chosen in small lists, then held as any change, after the question
-    the change asks."""
+    """Move a running mission of the save at ``place`` to another step, finish it, restart
+    it, or run one of the game's own repairs again where the save shows a need for it (user
+    need 14, P35): chosen in the Fix a mission window, then held as any change, after the
+    question the change asks."""
+    from . import missionfix
     if _working(app) or not _ready(app, [place], title="Fix a mission"):
         return None
     data = app.snapshot.data if app.snapshot is not None else None
@@ -1782,6 +1783,7 @@ def fix_mission(app, place: Place) -> held.Change | None:
         store = app.held
         root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
         found = missions_.missions(root, data)
+        fixes = missions_.needed_repairs(root, data)
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Fix a mission",
                             f"That save cannot be read now: {why(exc)}", parent=app)
@@ -1789,69 +1791,28 @@ def fix_mission(app, place: Place) -> held.Change | None:
     # only what the game's mission log names
     running = [m for m in found if m.running and not missions_.why_not(root, m)
                and missions_.listed(m)]
-    fixes = missions_.repairs(root, data)
     if not running and not fixes:
         messagebox.showinfo("Fix a mission",
                             "Savecraft can change no mission of this save: none runs "
-                                   "that it may change (a game of the save of another game "
-                                   "version numbers its missions otherwise: load and save it "
-                                   "once in the game version Savecraft has data for first).",
+                                   "that it may change, and it shows no need for any of the "
+                                   "game's own repairs (a save of another game version numbers "
+                                   "its missions otherwise: load and save it once in the game "
+                                   "version Savecraft has data for first).",
                             parent=app)
         return None
-
-    def where(m) -> str:
-        return "" if m.context == "BaseContext" else " (expedition)"
-    names = [f"{m.title}{where(m)}: stage {m.progress} of {m.finished}, "
-             f"{missions_.stage_words(m, m.progress)}"
-             + (" (waits at a marker)" if missions_.stuck(m) else "") for m in running]
-    names += [f"The game's own repair: {missions_.repair_name(m)}{where(m)}" for m in fixes]
     notes = [missions_.tracking_note(root, data, c) for c, _l in missions_.CONTEXTS]
-    question = " ".join(n for n in notes if n)
-    picked = choose(app, app, (question + "\n\n" if question else "") + "Which mission?", names,
-                    title="Fix a mission", ok="Fix this mission")
-    if picked is None:
+    what = missionfix.window(app, root, running, fixes, " ".join(n for n in notes if n))
+    if what is None:
         return None
-    chosen = (running + fixes)[picked]
+    kind, chosen = what[0], what[1]
 
     def again(make):
         return _mission_edit(chosen, data, make)
-
-    if picked >= len(running):
+    if kind in ("restart", "repair"):
         return run_edit(app, place, again(missions_.restart))
-    hint = missions_.stuck(chosen)
-    options = []
-    if hint is not None and hint.stage is not None:       # the common stuck shape (5.3)
-        options.append(("marker", f"Make its marker again (back to stage {hint.stage})"))
-    if chosen.progress:
-        options.append(("back", "Move it back to an earlier stage..."))
-    if chosen.progress + 1 < chosen.finished:
-        options.append(("ahead", "Move it on to a later stage..."))
-    options.append(("finish", "Finish it"))
-    if missions_.can_restart(chosen):
-        options.append(("restart", "Restart it (the game starts it again by itself)"))
-    how = choose(app, app, (hint.text + "\n\n" if hint is not None else "")
-                 + f"What should '{chosen.title}' do?", [t for _k, t in options],
-                 title="Fix a mission", ok="Do this")
-    if how is None:
-        return None
-    kind = options[how][0]
-    if kind == "restart":
-        return run_edit(app, place, again(missions_.restart))
-    if kind == "finish":
-        k = chosen.finished
-    elif kind == "marker":
-        k = hint.stage
-    else:
-        stages = (range(chosen.progress) if kind == "back"
-                  else range(chosen.progress + 1, chosen.finished))
-        stages = list(stages)
-        at = choose(app, app, "To which stage?",
-                    [missions_.stage_label(chosen, s) for s in stages], title="Fix a mission",
-                    ok="Set this stage")
-        if at is None:
-            return None
-        k = stages[at]
-    return run_edit(app, place, again(lambda now, m: missions_.step_to(now, m, k)))
+    k = chosen.finished if kind == "finish" else what[2]
+    force = kind == "move" and what[3]
+    return run_edit(app, place, again(lambda now, m: missions_.step_to(now, m, k, force)))
 
 
 def undo_held(app) -> held.Change | None:

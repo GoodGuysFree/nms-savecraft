@@ -80,8 +80,8 @@ Savecraft edits your No Man's Sky saves on this computer: ships, inventories, ba
 - Drag a technology package onto an empty technology slot to install it there, or an installed
   technology onto an empty general slot to pack it, as Paste does. Several selected move
   together.
-- Some technology can't be packed: the game keeps it installed. When you paste or drag several,
-  Savecraft leaves that out, moves or copies the rest, and names what it left out.
+- When you paste or drag several technologies, any that can't go there are left out and named: one the game doesn't pack, one the target has installed already, or a second of the same kind. The rest go.
+- Copying several stacks leaves out a damaged slot or an egg's item, and says so.
 - Right-click a slot for everything else: remove, recharge, fill, repair, supercharge and more.
 - **Supercharge this slot** works on any open technology slot. Past the number the game itself
   gives (a ship, multi-tool or freighter: C 1, B 2, A 3, S 4), or outside the game's own corner,
@@ -231,7 +231,7 @@ These are on the asset's card and its right-click menu.
 - **Rename save...**, **Title...** and **Currencies...** (which also has **Collect all Quicksilver**).
 - **Get unstuck...** wakes you in a space station: in the system you are in, your freighter's, a base's, or any system you enter.
 - **Go to a planet...** takes you, in your ship, over any spot of any planet, by latitude and longitude.
-- **Fix a mission...** moves a stuck mission back or forward, finishes it, or restarts it.
+- **Fix a mission...** lists the missions your log shows, named as the log names them. Select one to see its steps: done, where it is now, and still to do, with what each gives. Select a step and **Move mission here** to go back to it (the steps from there run again, rewards too) or on to it (the skipped steps never run). **Finish it** and **Restart it** are there too. The list also offers the game's own repairs, only where the save is missing what one gives.
 - **Learn from another save...** teaches this save what another of your saves knows.
 - **Copy a settlement or song...** copies a settlement or a ByteBeat song to another save.
 - **Copy title and banner** puts the save's title and banner (icon and colours) on the clipboard. Select one save or more and **Paste title and banner** (Ctrl+V) uses them in each; **Copy title and banner to other saves...** picks the saves in a list (Ctrl+click or Shift+click picks several). They go into the part of each save the game loads: the expedition while one is played, else the main game. Each save is its own change; a save that cannot take them is left out and named. Nothing is unlocked for the account: a banner icon the save has not unlocked shows a padlock in the game's banner list. A banner is not pasted from or into a save of game 7.13 or older. How the banner looks in the game is not yet tried there.

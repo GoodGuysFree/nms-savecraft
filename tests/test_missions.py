@@ -202,6 +202,8 @@ def test_a_mission_moved_on_since_it_was_read_is_not_changed(data):
 
 
 def test_the_saves_page_moves_a_mission_back_after_its_question(data, tmp_path, monkeypatch):
+    """Fix a mission: the mission picked in the window, a step picked in its steps, Move
+    mission here; the change asks first."""
     from nms_savecraft import config
     from nms_savecraft.gui import actions
 
@@ -214,10 +216,7 @@ def test_the_saves_page_moves_a_mission_back_after_its_question(data, tmp_path, 
                             "MissionProgress": [entry("STORY1", 3, data=5),
                                                 entry("OTHER", -1)]}}}, name="First",
                              base_version=4234)
-    picks = iter([0, 1, 1])          # STORY1; move back (after the marker fix); to stage 1
-    asked, offered = [], []
-    monkeypatch.setattr(actions, "choose", lambda p, a, q, names, **_k: offered.append(names)
-                        or next(picks))
+    asked, seen = [], {}
     monkeypatch.setattr(actions.messagebox, "askyesno",
                         lambda *a, **k: asked.append(a[1]) or True)
     with testing.game_closed():
@@ -230,16 +229,42 @@ def test_the_saves_page_moves_a_mission_back_after_its_question(data, tmp_path, 
             page = window.show("saves")
             row = next(i for i in page.tree.get_children() if page.tree.set(i, "name") == "First")
             page.tree.selection_set([row])
+
+            def steps(win):
+                p = win.parts
+                seen["missions"] = [p["missions"].set(i, "mission") for i in p["rows"]]
+                seen["steps"] = [(s.state, s.words) for s in p["shown"].values()]
+                seen["said"] = str(p["said"].cget("text"))
+                beacon = next(i for i, s in p["shown"].items() if s.words == "Find the beacon")
+                p["steps"].selection_set(beacon)
+                win.update()
+                p["buttons"]["Move mission here"].invoke()
+            _drive_fix(window, steps)
             change = page._mission()
             assert change is not None and change.what == "move mission 'The Story' back to stage 1"
-            assert offered[0] == ["The Story: stage 3 of 5, Wait for scan event (waits at a "
-                                  "marker)"]
-            assert offered[1][0] == "Make its marker again (back to stage 2)"
-            assert offered[2] == ["0: Wait for conditions", "1: Find the beacon",
-                                  "2: Look for signs of ..."]
+            assert seen["missions"] == ["The Story: Wait for scan event"]
+            assert seen["steps"][0] == ("done", "Find the beacon")
+            assert seen["steps"][-1][0] == "now" and "log does not show" in seen["steps"][-1][1]
+            assert "marker" in seen["said"]
             assert asked and "runs again" in asked[0]
         finally:
             close(window)
+
+
+def _drive_fix(app, steps, every=60, most=150):
+    """Run ``steps(win)`` on the Fix a mission window once it is open."""
+    tries = {"n": 0}
+
+    def go():
+        tries["n"] += 1
+        win = next((w for w in app.winfo_children() if hasattr(w, "parts")
+                    and "steps" in w.parts), None)
+        if win is None:
+            if tries["n"] < most:
+                app.after(every, go)
+            return
+        steps(win)
+    app.after(every, go)
 
 
 def test_a_mission_waiting_at_a_marker_is_shown_with_the_stage_that_makes_it_again(data):

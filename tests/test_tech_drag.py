@@ -5,6 +5,7 @@ does it (and refused where Paste refuses), but moved, in one change: one Undo pu
 Made-up saves and game data."""
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +19,7 @@ from .test_gui import close, open_app, pump
 from .test_tech_copy import (ALIEN, CHEST, HOLD, PSD, SHIP0, SHIP1, SUIT, SUIT_TECH, _after,
                              _hashed, _node, data, data_root, world)  # noqa: F401 - data
 
+DAMAGED = "SHIPSLOT_DMG1"                               # a damaged slot as the game makes one
 HOLD1 = PSD + ("ShipOwnership", 1, "Inventory")         # Heron's general inventory
 
 
@@ -224,15 +226,17 @@ def test_several_that_do_not_fit_as_they_stand_go_into_the_free_slots(data):
     assert [suit[at] for at in free] == [_hashed("HYPER") + "#00000", _hashed("PULSE") + "#00000"]
 
 
-def test_several_packages_are_installed_together_and_one_refused_stops_all(data):
+def test_several_packages_are_installed_together_and_one_installed_already_stays(data):
     root = _with_packages(data)
     refs = [_ref(root, HOLD1, 0), _ref(root, HOLD1, 1)]
     after = _after(root, itemclip.move_many_across(root, refs, SHIP1, refs[0], 0, 0, data))
     assert _items(after, SHIP1) == {(0, 0): "HYPER", (1, 0): "UP_HYP#00456"}
     assert (0, 0) not in _items(after, HOLD1) and (1, 0) not in _items(after, HOLD1)
-    with pytest.raises(EditError, match="installed there already") as err:   # it has one
-        itemclip.move_many_across(root, refs, SHIP0, refs[0], 3, 0, data)
-    assert "Nothing was moved." in str(err.value)
+    # Swift has a Hyperdrive: it stays, said; the module goes (GGF 2026-12-23)
+    assert [why for _n, why in itemclip.staying(root, refs, SHIP0, data)] == [
+        "It is installed there already."]
+    after = _after(root, itemclip.move_many_across(root, refs, SHIP0, refs[0], 3, 0, data))
+    assert "UP_HYP#00456" in _items(after, SHIP0).values() and (0, 0) in _items(after, HOLD1)
 
 
 def test_a_stack_that_is_no_technology_among_them_stops_all(data):
@@ -279,13 +283,14 @@ def test_a_paste_packs_what_it_can_and_leaves_out_the_rest(data):
     clip = itemclip.copy_stacks(root, SUIT_TECH, {(0, 0), (1, 0)}, data)    # Shield, Jetpack
     inv = ie.inventory(root, HOLD)
     kept, left = itemclip.packable(inv, clip, data)
-    assert [s.item for s in kept.stacks] == ["SHIELD"] and left == ("Jetpack",)
+    assert [s.item for s in kept.stacks] == ["SHIELD"]
+    assert [name for name, _why in left] == ["Jetpack"] and "pack" in left[0][1]
     assert itemclip.preview(inv, (0, 0), clip, data) == [(0, 0, "")]
     for empty in (False, True):
         after = _after(root, itemclip.paste(root, HOLD, (0, 0), clip, data, same_save=True,
                                             empty_only=empty))
         assert _items(after, HOLD) == {(0, 0): _hashed("SHIELD") + "#00000"}
-    assert itemclip.left_words(left) == "Left out, as the game does not pack it: Jetpack."
+    assert itemclip.left_words(left).startswith("Left out: Jetpack (The game does not pack")
 
 
 def test_a_paste_of_only_what_the_game_does_not_pack_still_says_why(data):
@@ -304,7 +309,7 @@ def test_into_technology_slots_nothing_is_left_out(data):
 def test_a_drag_of_several_leaves_what_the_game_does_not_pack(data):
     root = world()
     refs = [_ref(root, SHIP0, 1), _ref(root, SHIP0, 3)]     # the second: added by the game
-    assert itemclip.staying(root, refs, HOLD, data) == ["Pulse Engine"]
+    assert [name for name, _why in itemclip.staying(root, refs, HOLD, data)] == ["Pulse Engine"]
     edit = itemclip.move_many_across(root, refs, HOLD, refs[1], 3, 0, data)
     after = _after(root, edit)
     assert _items(after, HOLD) == {(1, 0): _hashed("PULSE") + "#00000"}
@@ -355,3 +360,45 @@ def test_several_picked_are_still_picked_when_gone_back_to(page_app):
     assert page.picked_cells() == {(3, 0)}
     click("Inventory", 4, 1)
     assert not page.canvas.find_withtag("kept")
+
+
+def test_a_paste_installs_what_it_can_and_leaves_out_what_is_installed_there_already(data):
+    """One technology the target has already stopped the whole paste of several."""
+    root = _with_packages(data, HOLD)                  # Hyperdrive and a module, packed
+    clip = itemclip.copy_stacks(root, HOLD, {(0, 0), (1, 0)}, data)
+    dst = ie.inventory(root, SHIP0)                    # Swift has a Hyperdrive installed
+    kept, left = itemclip.packable(dst, clip, data, ie.owner_pair(
+        dst, api.inventories_of(root)), "Fighter")
+    assert len(kept.stacks) == 1 and kept.stacks[0].item.endswith("#00456")    # the module
+    assert [why for _n, why in left] == ["It is installed there already."]
+    # at (3, 1): the Hyperdrive's place stays empty, the module beside it at (4, 1)
+    after = _after(root, itemclip.paste(root, SHIP0, (3, 1), clip, data, same_save=True))
+    assert _items(after, SHIP0)[(4, 1)] == "UP_HYP#00456" and (3, 1) not in _items(after, SHIP0)
+
+
+def test_two_of_one_technology_the_second_is_left_out(data):
+    root = world()
+    root = _after(root, ie.move_to(root, _ref(root, CHEST, 0), HOLD1, 0, 0, data))
+    root = _after(root, ie.duplicate(root, _ref(root, HOLD1, 0), 1, 0, data))
+    clip = itemclip.copy_stacks(root, HOLD1, {(0, 0), (1, 0)}, data)
+    dst = ie.inventory(root, SHIP1)                    # Heron: no technology
+    kept, left = itemclip.packable(dst, clip, data, ie.owner_pair(
+        dst, api.inventories_of(root)), "Fighter")
+    assert len(kept.stacks) == 1 and len(left) == 1 and "installed there" in left[0][1]
+
+
+def test_a_copy_of_several_leaves_out_a_damaged_slot_and_says_so(data):
+    """A damaged slot among the stacks picked refused the whole copy."""
+    from .test_tech_copy import slot
+    with pytest.MonkeyPatch.context() as m:             # the save with readable names
+        m.setattr(testing, "obfuscated", lambda root: root)
+        plain = world()
+    techs = plain["BaseContext"]["PlayerStateData"]["ShipOwnership"][0]["Inventory_TechOnly"]
+    techs["Slots"].append(slot(DAMAGED, 4))
+    root = testing.obfuscated(plain)
+    skipped = []
+    clip = itemclip.copy_stacks(root, SHIP0, {(0, 0), (4, 0)}, data, skipped)
+    assert [s.item for s in clip.stacks] == ["HYPER"]
+    assert [why for _n, why in skipped] == ["a damaged slot is the slot's damage, not a technology"]
+    with pytest.raises(EditError, match="damaged slot"):
+        itemclip.copy_stacks(root, SHIP0, {(4, 0)}, data)

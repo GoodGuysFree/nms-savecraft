@@ -1,6 +1,6 @@
 [project]
 name = "nms-savecraft"
-version = "0.1.3"
+version = "0.1.4"
 description = "A No Man's Sky save editor that moves things between saves safely, with every change backed up and undoable."
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

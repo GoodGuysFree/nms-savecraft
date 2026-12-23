@@ -91,6 +91,112 @@ export PYTHONNOUSERSITE
 exec "$here/_runtime/python/bin/python3" -m nms_savecraft "$@"
 """
 
+#: The macOS kit's launcher (the folder's and the app's): Finder shows nothing when an app's
+#: script fails, so it says in a window what is wrong, keeps a log, and finds its _runtime when
+#: macOS runs the app from a temporary copy (App Translocation) or the app was moved.
+#: ``@UP@``: the way from the script's folder to the kit's.
+MAC_LAUNCHER = r'''#!/bin/sh
+# NMS Savecraft launcher for macOS. It runs the _runtime folder that came beside NMSSavecraft.app,
+# and says what is wrong in a window instead of quitting without a word.
+set -u
+self=$0
+if [ -L "$self" ]; then
+    self=$(readlink -f -- "$self" 2>/dev/null || readlink -- "$self")
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$self")"@UP@ && pwd -P)
+logs="$HOME/Library/Logs/NMS Savecraft"
+log="$logs/launch.log"
+kept="$HOME/Library/Application Support/NMS Savecraft/kit-folder.txt"
+mkdir -p "$logs" 2>/dev/null
+if [ -f "$log" ] && [ "$(wc -c <"$log" 2>/dev/null || echo 0)" -gt 1000000 ]; then
+    mv -f "$log" "$log.old" 2>/dev/null
+fi
+note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$log" 2>/dev/null; }
+# a window with one button; the text also goes to the log and to Terminal
+tell() {
+    note "said: $1"
+    printf '%s\n' "$1" >&2
+    osascript -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"OK"} default button 1 with title "NMS Savecraft" with icon caution' -e 'end run' "$1" >/dev/null 2>&1
+}
+# a window with Cancel and the button $2: succeeds when $2 is clicked
+ask() {
+    note "asked: $1"
+    osascript -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"Cancel", item 2 of argv} default button 2 cancel button 1 with title "NMS Savecraft" with icon caution' -e 'end run' "$1" "$2" >/dev/null 2>&1
+}
+pick_folder() {
+    osascript -e 'on run argv' -e 'POSIX path of (choose folder with prompt (item 1 of argv))' -e 'end run' "$1" 2>/dev/null
+}
+complete() { [ -x "$1/_runtime/python/bin/python3" ] && [ -d "$1/_runtime/app" ]; }
+
+note "start: $here (macOS $(sw_vers -productVersion 2>/dev/null), $(uname -m))"
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]; then
+    tell "This NMS Savecraft kit is for Macs with Apple silicon (M1 or later). This Mac has an Intel processor, and there is no kit for it yet."
+    exit 1
+fi
+# an update cut short (the computer stopped half-way): the old version back in place
+if ! [ -e "$here/_runtime" ] && [ -d "$here/.update/old/_runtime" ]; then
+    mv "$here/.update/old/_runtime" "$here/_runtime"
+fi
+if ! complete "$here"; then
+    if [ -f "$kept" ] && complete "$(cat "$kept")"; then
+        here=$(cat "$kept")
+    else
+        case $here in
+            */AppTranslocation/*)
+                why="macOS opened NMS Savecraft from a temporary copy, as it does with an app downloaded from the internet, and the copy does not have the _runtime folder that came beside the app." ;;
+            *)
+                why="NMSSavecraft.app cannot find the _runtime folder that came beside it. Keep the app in the folder it came in." ;;
+        esac
+        ask "$why
+
+Click Choose Folder and pick the folder you extracted, the one with NMSSavecraft.app and _runtime in it." "Choose Folder..." || exit 1
+        dir=$(pick_folder "Pick the NMS Savecraft folder (it holds NMSSavecraft.app and _runtime)") || exit 1
+        dir=${dir%/}
+        if ! complete "$dir"; then
+            tell "That folder has no _runtime folder in it. Pick the folder that holds both NMSSavecraft.app and _runtime."
+            exit 1
+        fi
+        mkdir -p "$(dirname "$kept")" && printf '%s\n' "$dir" >"$kept"
+        note "kit folder: $dir"
+        here=$dir
+    fi
+fi
+# a folder still marked as downloaded: macOS stops the Python in it without a word
+if xattr -p com.apple.quarantine "$here/_runtime/python/bin/python3" >/dev/null 2>&1; then
+    ask "macOS still marks this folder as downloaded from the internet, and then stops the Python inside it without a message:
+
+$here
+
+Savecraft can clear that mark on this folder, as the command in README.txt does (xattr -dr com.apple.quarantine)." "Clear and Start" || exit 1
+    if ! xattr -dr com.apple.quarantine "$here" 2>>"$log"; then
+        tell "The mark could not be cleared. In Terminal, run:
+
+xattr -dr com.apple.quarantine \"$here\"
+
+then open NMS Savecraft again."
+        exit 1
+    fi
+    note "cleared the download mark on $here"
+fi
+NMSSAVECRAFT_PORTABLE_ROOT="$here"
+PYTHONPATH="$here/_runtime/app"
+PYTHONNOUSERSITE=1
+export NMSSAVECRAFT_PORTABLE_ROOT PYTHONPATH PYTHONNOUSERSITE
+note "running $here/_runtime/python/bin/python3"
+"$here/_runtime/python/bin/python3" -m nms_savecraft "$@" 2>>"$log"
+rc=$?
+note "ended: $rc"
+if [ "$rc" -ne 0 ]; then
+    tell "NMS Savecraft stopped (code $rc). What it said is in the file
+~/Library/Logs/NMS Savecraft/launch.log
+Please send that file with your report.
+
+The last lines:
+$(tail -n 8 "$log" | cut -c 1-160)"
+fi
+exit "$rc"
+'''
+
 INFO_PLIST = """\
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -144,6 +250,12 @@ Savecraft finds the saves in every Steam library by itself.""",
   (Up to macOS 14, right-clicking NMSSavecraft.app and choosing Open, then Open again, may
   do instead.)
 
+  If macOS opens the app from a temporary copy (it may, for a downloaded app), Savecraft
+  asks you to pick this folder, and offers to clear the download mark on it.
+  If it does not start, it says why in a window, and writes what happened to
+      ~/Library/Logs/NMS Savecraft/launch.log
+  Please send that file with a report.
+
 Savecraft looks for the saves there by itself. It is built for Apple silicon (M1 and later).""",
 }
 
@@ -192,6 +304,12 @@ Its settings are kept in {SETTINGS[target.key]};
 the vault is NMS Save Vault's.
 Tell us what goes wrong, or that it works: {ISSUES}
 """
+
+
+def launcher(target: Target, up: str) -> bytes:
+    """The launcher of ``target``'s kit, ``up`` folders from the kit's folder."""
+    text = MAC_LAUNCHER.replace("@UP@", up) if target.bundle else LAUNCHER.format(up=up)
+    return text.encode("utf-8")
 
 
 def _sha256(path: Path) -> str:
@@ -294,14 +412,14 @@ def build(kit: Path, runtime: Path, out_dir: Path, version: str,
             if path.is_dir() or any(p in LEFT_OUT for p in rel.parts):
                 continue
             _add(tar, f"{top}/_runtime/app/{rel.as_posix()}", path.read_bytes())
-        _add(tar, f"{top}/{KIT}", LAUNCHER.format(up="").encode("utf-8"), mode=0o755)
+        _add(tar, f"{top}/{KIT}", launcher(target, ""), mode=0o755)
         if target.bundle:
             # the bundle's launcher runs the runtime three folders up: one interpreter, not two
             contents = f"{top}/{KIT}.app/Contents"
             plist = INFO_PLIST.format(bundle_id=BUNDLE_ID, kit=KIT, version=version)
             _add(tar, f"{contents}/Info.plist", plist.encode("utf-8"))
             _add(tar, f"{contents}/MacOS/{KIT}",
-                 LAUNCHER.format(up="/../../..").encode("utf-8"), mode=0o755)
+                 launcher(target, "/../../.."), mode=0o755)
         _add(tar, f"{top}/README.txt", readme(target, version, _game_data(info)).encode("utf-8"))
         for name in ("LICENSE.txt", "HOW-TO-USE.md", "CHANGELOG.md"):
             if (kit / name).is_file():

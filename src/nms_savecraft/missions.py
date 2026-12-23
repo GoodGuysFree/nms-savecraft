@@ -124,12 +124,49 @@ def missions(root: dict, data: GameData | None) -> list[Mission]:
             mid = _id(api.get(e, "Mission"))
             record = table.get(mid) if isinstance(table.get(mid), dict) else None
             title = ""
-            if record and data is not None and record.get("title_id"):
-                title = gamedata.plain(data.text(record["title_id"]))
-                title = "" if title == record["title_id"] else title
+            title_id = numbered(record, "title", api.get(e, "Seed")) if record else None
+            if title_id and data is not None:
+                title = gamedata.plain(data.text(title_id))
+                title = "" if title == title_id else title
             out.append(Mission(context, n, mid, api.get(e, "Seed"), progress, record,
                                title or mid, table, data))
     return out
+
+
+#: From this roll on, a mission-board mission with procedural text shows that instead of a
+#: numbered one (GcUIGlobals.MissionSpecificMissionPercent; response 108).
+PROCEDURAL_ROLL = 50
+
+
+def _seed_number(value: object) -> int | None:
+    """A mission entry's seed as a number: the save keeps a number or "0x..." text."""
+    if isinstance(value, list) and len(value) == 2:
+        value = value[1]
+    if isinstance(value, str):
+        try:
+            return int(value, 16) if value.lower().startswith("0x") else int(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def numbered(record: dict | None, what: str, seed: object) -> str | None:
+    """The text id of a mission's ``what`` ("title" or "description") as the game picks it
+    from its seed when the id is numbered ("..._TITLE_%d": one of title_count, response 108):
+    a roll first, then the number; None when the game shows procedural text instead (not
+    made here), or there is no id."""
+    text_id = (record or {}).get(f"{what}_id")
+    if not isinstance(text_id, str) or not text_id:
+        return None
+    count = (record or {}).get(f"{what}_count")
+    if "%d" not in text_id or not isinstance(count, int) or isinstance(count, bool) \
+            or count < 1:
+        return text_id
+    from .namegen import Rng
+    rng = Rng((_seed_number(seed) or 0) & 0xFFFFFFFFFFFFFFFF)
+    if rng.below(100) >= PROCEDURAL_ROLL and record.get(f"{what}_procedural"):
+        return None
+    return text_id.replace("%d", str(rng.below(count) + 1))
 
 
 def why_not(root: dict, m: Mission) -> str:
@@ -253,7 +290,7 @@ def _moves(where: tuple, entry: dict, progress: int) -> list:
     return changes
 
 
-def _skip_refusal(m: Mission, k: int) -> str:
+def skip_refusal(m: Mission, k: int) -> str:
     """Why ``m`` is not moved on to stage ``k`` past a stage that starts a marker a later
     stage waits for, naming a stage it can move to; "" when nothing stops it. Finishing
     is never stopped: no stage runs after it."""
@@ -265,7 +302,7 @@ def _skip_refusal(m: Mission, k: int) -> str:
         if event and not any(x.get("scan_event") == event for x in later):
             continue
         if i > m.progress:
-            return (_skip_refusal(m, i)
+            return (skip_refusal(m, i)
                     or f"Stage {i} starts the scan event (the marker) a later stage waits "
                        f"for: move it to stage {i} instead, so the game makes the marker "
                        f"again.")
@@ -280,9 +317,11 @@ def _skip_refusal(m: Mission, k: int) -> str:
     return ""
 
 
-def step_to(root: dict, m: Mission, k: int) -> Edit:
+def step_to(root: dict, m: Mission, k: int, force: bool = False) -> Edit:
     """The edit that puts the running mission ``m`` at stage ``k``: back (every stage from k
-    runs again), ahead (the stages skipped never run) or finished (k = F)."""
+    runs again), ahead (the stages skipped never run) or finished (k = F). ``force``: moved on
+    past a stage that starts a marker a later stage waits for all the same (the question says
+    what that risks)."""
     _check(root, m)
     if not m.running:
         raise EditError("Only a running mission is moved to another stage.")
@@ -300,8 +339,8 @@ def step_to(root: dict, m: Mission, k: int) -> Edit:
                                                if again else "."))
         what = f"move {name} back to stage {k}"
     else:
-        refused = _skip_refusal(m, k)
-        if refused:
+        refused = skip_refusal(m, k)
+        if refused and not force:
             raise EditError(refused)
         skipped = stages[m.progress:k]
         lost = sorted({plain(str(s.get("type") or "")) for s in skipped
@@ -313,6 +352,9 @@ def step_to(root: dict, m: Mission, k: int) -> Edit:
                    f"{', '.join(lost)}" + (f" ({rewards} with a reward)" if rewards else "")
                    + ". The game does not give it later.")
         what = (f"finish {name}" if k == m.finished else f"move {name} on to stage {k}")
+        if refused:
+            ask = (f"It skips a step that sets a marker a later step waits for, so the "
+                   f"mission may wait at a marker that is never there. {ask}").strip()
     group = _group_at(m, k)
     if group is not None:                    # the game tests it on its first update (2.2)
         ask = (ask + f" Stage {k} sits in a part of the mission the game skips when its "
@@ -473,3 +515,226 @@ def tracking_note(root: dict, data: GameData | None, context: str) -> str:
         return ""
     return (f"The mission log follows '{m.title}', which does not run: pick another mission "
             f"to follow in the game.")
+
+
+# --- as the mission log shows it (response 107, 7.16) ------------------------------------------
+
+def _text(m: Mission, text_id: object, root: dict | None = None) -> str:
+    """A text id in the game's words, its tokens filled where the save gives them (a
+    settlement's name), else "..."; "" when the data has none."""
+    data = m.data
+    if data is None or not isinstance(text_id, str) or not text_id:
+        return ""
+    text = gamedata.plain(data.text(text_id) or "")
+    if not text or text == text_id:
+        return ""
+    if "%SETTLEMENT%" in text and root is not None:
+        town = _settlement(root, m)
+        if town:
+            text = text.replace("%SETTLEMENT%", town)
+    return " ".join(_TOKEN.sub(FILLED, text).split())
+
+
+def _settlement(root: dict, m: Mission) -> str:
+    """The name of the settlement a settlement's mission is about: the one whose seed is the
+    mission's (the game's settlement pass)."""
+    psd = _psd(root, m.context) or {}
+    for town in api.items(psd, "SettlementStatesV2"):
+        seed = api.get(town, "SeedValue")
+        if seed is not None and _same_seed(seed, m.seed):
+            name = api.get(town, "Name")
+            return name if isinstance(name, str) else ""
+    return ""
+
+
+def _same_seed(a: object, b: object) -> bool:
+    return _seed_number(a) is not None and _seed_number(a) == _seed_number(b)
+
+
+def log_title(m: Mission, root: dict | None = None) -> str:
+    """The mission's title as the log shows it (its tokens filled where the save gives them)."""
+    return _text(m, numbered(m.record, "title", m.seed), root) or m.title
+
+
+def subtitle(m: Mission, root: dict | None = None) -> str:
+    return _text(m, (m.record or {}).get("subtitle_id"), root)
+
+
+def objective(m: Mission, k: int, root: dict | None = None) -> str:
+    """The objective the log shows while ``m`` is at stage ``k``: its innermost shown group's
+    (nmsdata gives it per stage); "" for a stage the log shows none for."""
+    s = m.stages[k] if 0 <= k < len(m.stages) else {}
+    return _text(m, s.get("objective_id"), root)
+
+
+def log_line(m: Mission, root: dict | None = None) -> str:
+    """One line for the list: "Awakenings - Find Us, Hear Us: Explore the planet ..."."""
+    head = log_title(m, root)
+    sub = subtitle(m, root)
+    now = objective(m, m.progress, root) or stage_words(m, m.progress)
+    return f"{head} - {sub}: {now}" if sub else f"{head}: {now}"
+
+
+#: What a reward kind gives, in words (a step's "gives").
+REWARD_WORDS = {
+    "GcRewardSpecificProductRecipe": "a recipe", "GcRewardSpecificTech": "a technology",
+    "GcRewardSpecificTechRecipe": "a technology", "GcRewardMoney": "units",
+    "GcRewardNanites": "nanites", "GcRewardSpecificSpecial": "an unlock",
+    "GcRewardMultiSpecificProducts": "items", "GcRewardSpecificProduct": "an item",
+    "GcRewardMultiSpecificProductRecipes": "recipes", "GcRewardScanEvent": "a marker",
+    "GcRewardSpecificSubstance": "a substance", "GcRewardStanding": "standing",
+    "GcRewardWord": "a word", "GcRewardFreighter": "a freighter",
+    "GcRewardSpecificShip": "a ship", "GcRewardSpecificFrigate": "a frigate",
+    "GcRewardTeachWord": "a word", "GcRewardRepairWholeInventory": "an inventory repaired",
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    first: int                  # its first stage
+    last: int                   # its last stage
+    words: str                  # what the log says for it, else what the stage does
+    state: str                  # "done", "now" or "to do"
+    gives: str                  # what its stages give, in words ("" when nothing)
+    shown: bool                 # whether the log shows it (an objective of its own)
+
+
+def steps(m: Mission, root: dict | None = None, every: bool = False) -> list[Step]:
+    """The steps of ``m`` as the log groups them: the stages under one objective together;
+    with ``every``, each stage its own. Stages the log shows nothing for are left out unless
+    ``every``, but for the one the mission is at."""
+    stages = m.stages
+    runs: list[tuple[int, int]] = []
+    for k, s in enumerate(stages):
+        key = s.get("objective_group") if s.get("objective_id") else None
+        if not every and runs and key is not None and \
+                stages[runs[-1][0]].get("objective_group") == key and \
+                stages[runs[-1][0]].get("objective_id"):
+            runs[-1] = (runs[-1][0], k)
+        else:
+            runs.append((k, k))
+    out = []
+    for first, last in runs:
+        shown = bool(stages[first].get("objective_id"))
+        here = first <= m.progress <= last
+        if not every and not shown and not here:
+            continue
+        words = objective(m, first, root) if shown else ""
+        if every or not words:
+            detail = stage_words(m, first)
+            words = detail if not words else f"{words}: {detail}"
+        if not shown and not every:
+            words = f"{words} (a step the log does not show)"
+        kinds = []
+        for s in stages[first:last + 1]:
+            for kind in s.get("reward_kinds") or []:
+                said = REWARD_WORDS.get(kind)
+                if said and said not in kinds:
+                    kinds.append(said)
+        state = "done" if last < m.progress else "now" if here else "to do"
+        out.append(Step(first, last, words, state, ", ".join(kinds), shown))
+    return out
+
+
+def move_target(m: Mission, step: Step) -> int | None:
+    """The stage "Move mission here" puts ``m`` at for ``step``: its first; None when the
+    mission is there already."""
+    return None if step.first == m.progress else step.first
+
+
+# --- the game's own repairs a save needs (response 107 §4.2) ------------------------------------
+
+def _known(psd: dict, name: str) -> set[str]:
+    return {v.lstrip("^").split("#")[0] for v in api.items(psd, name) if isinstance(v, str)}
+
+
+def _states(psd: dict, table: dict) -> dict[str, str]:
+    """Each mission's state in ``psd``: "done", "running" or "off"."""
+    out = {}
+    for e in api.items(psd, "MissionProgress"):
+        mid, p = _id(api.get(e, "Mission")), api.get(e, "Progress")
+        f = (table.get(mid) or {}).get("finished")
+        if not isinstance(p, int) or isinstance(p, bool):
+            continue
+        state = "done" if p == KEPT or (isinstance(f, int) and p >= f) else \
+            "running" if p >= 0 else "off"
+        if out.get(mid) != "done":
+            out[mid] = state
+    return out
+
+
+def _stat(psd: dict, stat: str) -> int:
+    for group in api.items(psd, "Stats"):
+        if api.get(group, "GroupId") != "^GLOBAL_STATS":
+            continue
+        for s in api.items(group, "Stats"):
+            if api.get(s, "Id") == f"^{stat}":
+                v = api.get(s, "Value", "IntValue")
+                return v if isinstance(v, int) else 0
+    return 0
+
+
+def _freighter(psd: dict) -> bool:
+    model = api.get(psd, "CurrentFreighter", "Filename")
+    return isinstance(model, str) and bool(model.strip("^ "))
+
+
+#: The repairs that act in a main game and leave a sign in the save that they are needed
+#: (response 107 §4.2): mission -> (the sign, what it gives). Not here: those the game runs
+#: again by itself (restart on completion), those only another mission starts, the
+#: expeditions' own, and those whose need the save does not show.
+def _repair_needs():
+    def done(st, *ids):
+        return any(st.get(i) == "done" for i in ids)
+    return {
+        "NEXUS1_RECOVER": (lambda p, st: not done(st, "NEXUS1") and done(
+            st, "NEXUS_DEFAULT", "NEXUS1A_SEASON", "NEXUS1A"),
+            "finishes the Space Anomaly step the story missed"),
+        "A2S5_RECOVERY": (lambda p, st: done(st, "ACT2_STEP5") and not done(
+            st, "ACT2_STEP6", "ART_DEAD", "ART_SIM"),
+            "starts the stuck Artemis step again"),
+        "BOOST_FIX": (lambda p, st: done(st, "EXOTUT4") and "VEHICLE_BOOST" not in _known(
+            p, "KnownTech"), "teaches the Exocraft Boost Module"),
+        "BP_ANALYSER_FIX": (lambda p, st: done(st, "TUT_BASEBUILD") and "BP_ANALYSER" not in
+                            _known(p, "KnownProducts"),
+                            "teaches the Construction Research Unit"),
+        "GLASS_FIX": (lambda p, st: done(st, "OVERSEER3") and "FARMPROD3" not in _known(
+            p, "KnownProducts"), "teaches Glass"),
+        "CIRCUIT_FIX": (lambda p, st: done(st, "SCIENTIST8") and "FARMPROD9" not in _known(
+            p, "KnownProducts"), "teaches the Circuit Board"),
+        "TRAY_FIX": (lambda p, st: done(st, "FARMER1") and "PLANTER" not in _known(
+            p, "KnownProducts"), "teaches the Hydroponic Trays"),
+        "CACHE_FIX": (lambda p, st: _freighter(p) and not {"BASECAPSULE", "FRE_ROOM_FLEET"}
+                      <= _known(p, "KnownProducts"),
+                      "teaches the Base Salvage Capsule and the Fleet Command Room"),
+        "STORAGE_FIX": (lambda p, st: "FRE_ROOM_STORE0" not in _known(p, "KnownProducts"),
+                        "teaches the freighter's Storage Rooms"),
+        "FRE_WARP_FIX": (lambda p, st: _freighter(p) and "F_HYPERDRIVE" not in _known(
+            p, "KnownTech"), "teaches the freighter's warp drive"),
+        "FRIGFUEL_FIX": (lambda p, st: _stat(p, "EXPEDITIONS") >= 1 and "FRIGATE_FUEL_1" not in
+                         _known(p, "KnownProducts"), "teaches the frigate fuels"),
+        "FRIGFUEL_FIX_2": (lambda p, st: 0 < len({"FRIGATE_FUEL_1", "FRIGATE_FUEL_2",
+                                                  "FRIGATE_FUEL_3"} & _known(p, "KnownProducts"))
+                           < 3, "teaches the frigate fuels it is missing"),
+        "FIX_DIVE_HAT": (lambda p, st: done(st, "WATERSTORY5") and "SPEC_DIVEHELMET" not in
+                         _known(p, "KnownSpecials"), "unlocks the diving helmet"),
+        "EGG5_RECOVERY": (lambda p, st: done(st, "BIOEGG5_SAFETY") and not done(
+            st, "BIO_HATCHED"), "gives a new Cracking Void Egg if you have none"),
+    }
+
+
+REPAIR_NEEDS = _repair_needs()
+
+
+def needed_repairs(root: dict, data: GameData | None) -> list[tuple[Mission, str]]:
+    """The game's own repairs this save shows a need for, each with what it gives: a repair
+    that ran already (one the game starts by itself), in a game Savecraft may change."""
+    out = []
+    for m in missions(root, data):
+        need = REPAIR_NEEDS.get(m.id)
+        if need is None or m.progress == -1 or m.running or not can_restart(m) or why_not(root, m):
+            continue
+        psd = _psd(root, m.context) or {}
+        if need[0](psd, _states(psd, m.table or {})):
+            out.append((m, need[1]))
+    return out
