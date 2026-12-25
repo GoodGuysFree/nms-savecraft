@@ -31,12 +31,23 @@ class Marks:
     def __init__(self, held: Held) -> None:
         self.newest, self.older = held.marks()
 
+    def _places(self) -> dict:
+        """The marks by save, sorted once per drawing, not searched through for every row."""
+        found = self.__dict__.get("_by_place")
+        if found is None:
+            found = self._by_place = {}
+            for which, marks in ((NEW, self.newest), (OLD, self.older)):
+                for p, m in marks:
+                    found.setdefault(p, {NEW: [], OLD: []})[which].append(m)
+        return found
+
     def of(self, place, where: tuple | None = None) -> str | None:
         """NEW, OLD or None for a save (``where`` None) or an item at ``where`` in it."""
-        for which, marks in ((NEW, self.newest), (OLD, self.older)):
-            for p, m in marks:
-                if p != place:
-                    continue
+        mine = self._places().get(place)
+        if mine is None:
+            return None
+        for which in (NEW, OLD):
+            for m in mine[which]:
                 # a cell's mark is by position; what was taken out marks its own
                 # struck-through row (GONE) and what holds the list it was in (its inventory,
                 # its ship), never a row in that list, as the one that moved

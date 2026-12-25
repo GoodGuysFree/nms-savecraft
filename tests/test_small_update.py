@@ -208,6 +208,7 @@ class World:
         return updates.Release("0.1.4", "https://github.com/x", asset_name=self.zip.name,
                                asset_url=f"{SITE}/{self.zip.name}",
                                asset_size=self.zip.stat().st_size,
+                               asset_sha256=hashlib.sha256(self.zip.read_bytes()).hexdigest(),
                                kits=tuple(self.kit(p) for p in self.kits))
 
     def prepare(self, release=None, **kw):

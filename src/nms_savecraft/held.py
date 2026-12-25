@@ -337,7 +337,20 @@ class Held:
         newest change, what that change does, where it stood in its save as the save is
         now: the place of what now follows it there, None when what held it was taken out
         too; and where it stood before every held change, for the order of rows taken out
-        at one place), oldest change first. A row is shown where it stood."""
+        at one place), oldest change first. A row is shown where it stood. Worked out once
+        per set of held changes, not at every drawing (GGF 2026-12-24)."""
+        return self._worked_out("gone", self._gone)
+
+    def _worked_out(self, what: str, work):
+        key = (what, tuple(id(c) for c in self.changes))
+        memo = self.__dict__.setdefault("_memo", {})
+        if key not in memo:
+            for old in [k for k in memo if k[0] == what]:
+                del memo[old]
+            memo[key] = work()
+        return memo[key]
+
+    def _gone(self) -> list:
         last = len(self.changes) - 1
         out = []
         for k, change in enumerate(self.changes):
@@ -358,7 +371,10 @@ class Held:
         """(what the newest change touched, what the older ones touched), as (place, path).
         A path names a place in a list as its change saw it; a later change that took an
         element out before it, or put one in, moves it, as one that set the list
-        anew in another order."""
+        anew in another order. Worked out once per set of held changes."""
+        return self._worked_out("marks", self._marks)
+
+    def _marks(self) -> tuple[set, set]:
         if not self.changes:
             return set(), set()
         shown = []

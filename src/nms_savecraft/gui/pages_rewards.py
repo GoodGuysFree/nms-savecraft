@@ -28,6 +28,10 @@ UNLOCK_PURPLE = "Unlock purple systems"
 ALL = "Every kind"
 #: The tag of a title row the account has not unlocked.
 LOCKED = "locked"
+#: A row the running expedition's milestones name (rewards.Reward.milestone): in red.
+MILESTONE = "milestone"
+#: Said after its name.
+MILESTONE_NOTE = " (expedition milestone)"
 #: The kind list's first row: every kind; a group's row: ``GROUP + key``.
 EVERY = "all"
 GROUP = "group/"
@@ -183,6 +187,7 @@ class RewardsPage(ttk.Frame):
         self.tree.sorter.watchers.append(self._want_icons)  # other rows in view
         # a title the account has not unlocked, in its own colour
         self.app.paint_tag(self.tree, LOCKED, foreground="locked")
+        self.app.paint_tag(self.tree, MILESTONE, foreground="danger")
         self.menu = tk.Menu(self, tearoff=False)
         bind_context(self.tree, self._on_right)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._buttons(), add="+")
@@ -292,11 +297,13 @@ class RewardsPage(ttk.Frame):
         # what the played part knows: a legacy part's twin is not forgotten
         self._play_known = {v.lstrip("^") for v in api.items(play, "KnownProducts")
                             if isinstance(v, str)} if isinstance(play, dict) else set()
-        # nor what its season names ("the same rules" as Learn
-        # from another save)
-        season = knowledge.season_ids(root) if away and root is not None else frozenset()
+        # what its milestones name: listed, marked, learned only after the strongest
+        # warning (GGF 2026-12-25); what the season drops on every load: not listed
+        season = knowledge.season_milestone_ids(root) if away and root is not None \
+            else frozenset()
+        drops = knowledge.season_drop_ids(root) if away and root is not None else frozenset()
         self.found = rewards.rewards_of(snap.data, account, psd, play_psd=play, expedition=away,
-                                        player=player, season=season)
+                                        player=player, season=season, drops=drops)
         self.fill(note="" if account is not None else
                   "This account's file cannot be read, so nothing shows as unlocked.")
 
@@ -409,12 +416,13 @@ class RewardsPage(ttk.Frame):
             waits = self._waits(r, pending, learning)
             used = r.kind == "titles" and r.id == title      # the save's title (as held)
             self.tree.insert("", "end", iid=f"r{n}", image=dots.image(self.app, waits),
-                             values=(r.name, rewards.kind_title(r.kind), r.group, r.source,
+                             values=(r.name + (MILESTONE_NOTE if r.milestone else ""),
+                                     rewards.kind_title(r.kind), r.group, r.source,
                                      rewards.FORGET_PENDING if r.id in forgetting
                                      else rewards.PENDING if waits
                                      else self._title_status(r, used, missing)),
                              tags=(LOCKED,) if r.kind == "titles" and known and not r.unlocked
-                             and not waits else ())
+                             and not waits else (MILESTONE,) if r.milestone else ())
             if r.icon is not None:
                 icons[f"r{n}"] = (r.icon, waits)
         self.tree.sorter.again()                # sorted as it was
@@ -549,6 +557,9 @@ class RewardsPage(ttk.Frame):
 , a change of the save like any other. Returns the change held,
         or None."""
         place, rows = self._chosen(), self._to_learn()
+        # never the running expedition's milestone items: each is learned only when
+        # chosen, after the strongest warning (GGF 2026-12-25)
+        rows = [r for r in rows if not r.milestone]
         if place is None or not rows:
             self.app.set_status("This save knows every one of those already.")
             return None

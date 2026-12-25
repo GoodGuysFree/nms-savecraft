@@ -225,6 +225,9 @@ class Reward:
     # an in-play special the account's UnlockedSpecials holds: the game offers it in every
     # save of the account
     account: bool = field(default=False, compare=False)
+    # on an expedition, an id its milestones name or its missions test: listed, and learned
+    # only after the strongest warning (GGF 2026-12-25, in place of P41's hiding it)
+    milestone: bool = field(default=False, compare=False)
 
     @property
     def claimable(self) -> bool:
@@ -389,14 +392,16 @@ def _reward_type(data: GameData, found) -> str:
 
 def rewards_of(data: GameData, account: dict | None, psd: object | None, *,
                play_psd: object | None = None, expedition: bool = False,
-               player: str | None = None, season: frozenset = frozenset()) -> list[Reward]:
+               player: str | None = None, season: frozenset = frozenset(),
+               drops: frozenset = frozenset()) -> list[Reward]:
     """Every reward the game data names, with whether ``account`` (the decoded account file,
     :func:`api.read_account`) unlocked it and ``psd`` (a save's PlayerStateData; None: no
     save) claimed it, in the game data's order by kind; then every unlock earned in play
     (:data:`PLAY_KINDS`), with whether ``play_psd`` (the PlayerStateData of the context the
     game plays; default ``psd``) knows it; then what a save learns (:data:`RECIPE_KINDS`, on
-    an ``expedition`` what its missions test left out, and the ids of its ``season``
-    (knowledge.season_ids); and :data:`WORD_KINDS`)."""
+    an ``expedition`` what its missions test and what its ``season``'s milestones name
+    (knowledge.season_milestone_ids) marked ``milestone``, and what the season ``drops`` on
+    every load left out; and :data:`WORD_KINDS`)."""
     settings = api.get(account, "UserSettingsData") if account is not None else None
     out = []
     dropped = leftovers(data)
@@ -425,9 +430,10 @@ def rewards_of(data: GameData, account: dict | None, psd: object | None, *,
     play = play_psd if play_psd is not None else psd
     found = in_play(data, play, account=_ids(settings, SPECIALS_UNLOCKED))
     # an in-play unlock is listed once, in its own kind
-    skip = {r.id for r in found} | (set(season) if expedition else set())
-    return out + found + learnables(data, play, expedition=expedition,
-                                    skip=skip) + words_of(data, play)
+    skip = {r.id for r in found} | (set(drops) if expedition else set())
+    return out + found + learnables(data, play, expedition=expedition, skip=skip,
+                                    milestones=season if expedition else frozenset()) \
+        + words_of(data, play)
 
 
 def _unlock_records(data: GameData) -> dict:
@@ -551,12 +557,13 @@ def _learnable(data: GameData) -> dict:
 
 
 def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
-               skip: set[str] | frozenset = frozenset()) -> list[Reward]:
+               skip: set[str] | frozenset = frozenset(),
+               milestones: set[str] | frozenset = frozenset()) -> list[Reward]:
     """What a save may learn (``rules.learnable``, learnable; and the legacy base parts), by
     :data:`RECIPE_KINDS`, each with whether ``psd`` knows it: technology and products
     by their names, a base part (of items.basepart, or a product of Type BuildingPart) apart, a
-    recipe by what it makes. On an ``expedition`` none an expedition mission tests; none of
-    ``skip``, and never a developer leftover (:func:`gamedata.leftovers`), a rotation of a
+    recipe by what it makes. On an ``expedition`` one an expedition mission tests, or one of
+    ``milestones``, is marked ``milestone``; none of ``skip``, and never a developer leftover (:func:`gamedata.leftovers`), a rotation of a
     listed part either. None with older game data."""
     from .knowledge import part_test
     part = part_test(data)
@@ -582,8 +589,7 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
         kind, name = _LEARN_KIND.get(record.get("kind")), record.get("list")
         if kind is None or name not in LEARN_LISTS:
             continue
-        if expedition and record.get("season_missions"):
-            continue
+        marked = rid in milestones or bool(expedition and record.get("season_missions"))
         if kind == "products" and part is not None and part(rid):
             kind = "parts"
         if kind in ("recipes", "cooking"):
@@ -607,7 +613,8 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
         if name not in known:
             known[name] = _ids(psd, name) if psd is not None else set()
         row = Reward(kind, rid, called, rid in known[name], None, list=name, source=source,
-                     icon=found.icon if found is not None else None, group=group)
+                     icon=found.icon if found is not None else None, group=group,
+                     milestone=marked)
         if (kind == "parts" and "variant_of" in record) or kind == "corvette":
             # its rotations and flips: one row
             rotations.setdefault(_variant_key(rid, record, called), []).append(row)
@@ -619,7 +626,8 @@ def learnables(data: GameData, psd: object | None, *, expedition: bool = False,
         groups = list(dict.fromkeys(g.strip() for r in rows for g in r.group.split(",")
                                     if g.strip()))
         out.append(replace(first, unlocked=all(r.unlocked for r in rows),
-                           more=tuple(r.id for r in rows[1:]), group=", ".join(groups)))
+                           more=tuple(r.id for r in rows[1:]), group=", ".join(groups),
+                           milestone=any(r.milestone for r in rows)))
     order = list(RECIPE_KINDS)
     return sorted(out, key=lambda r: (order.index(r.kind), r.name.casefold(), r.id))
 
@@ -766,7 +774,7 @@ def _bits(psd: object) -> int:
 def glyph_index(rid: str) -> int | None:
     """The bit of KnownPortalRunes a glyph's id names (``GLYPH1`` is bit 0); None for any
     other id."""
-    if rid.startswith("GLYPH") and rid[5:].isdigit() and 1 <= int(rid[5:]) <= GLYPHS:
+    if rid.startswith("GLYPH") and rid[5:].isascii() and rid[5:].isdigit() and 1 <= int(rid[5:]) <= GLYPHS:
         return int(rid[5:]) - 1
     return None
 
@@ -801,12 +809,14 @@ def glyphs_of(psd: object | None, data: GameData | None = None) -> list[Reward]:
             for n in range(GLYPHS)]
 
 
-def learn(root: dict, chosen: list[Reward], data: GameData | None = None) -> Edit:
+def learn(root: dict, chosen: list[Reward], data: GameData | None = None, *,
+          milestones_ok: bool = False) -> Edit:
     """The edit that unlocks the in-play ``chosen`` in the save ``root``: each id once, into
-    its list of the context the game plays. Into an expedition, as Learn
-    from another save: never an id its season
-    names (knowledge.season_ids), no word counts written, and the warning asked first. Raises
-    :class:`EditError` for one never to write, or when the save knows every one already."""
+    its list of the context the game plays. Into an expedition: never an id the season drops
+    on every load; an id its milestones name only when ``milestones_ok`` (the user ticked the
+    strongest warning, GGF 2026-12-25), else left out; no word counts written, and the
+    warning asked first. Raises :class:`EditError` for one never to write, or when the save
+    knows every one already."""
     from . import knowledge, travel
     never = never_written(data)
     # every kind a save learns, not only the in-play unlocks; a recipe or a word
@@ -821,7 +831,9 @@ def learn(root: dict, chosen: list[Reward], data: GameData | None = None) -> Edi
     psd = api.get(root, outer, "PlayerStateData")
     if not isinstance(psd, dict):
         raise EditError("This save has no player state to unlock in.")
-    season = knowledge.season_ids(root) if away else frozenset()
+    season = (knowledge.season_drop_ids(root) | (frozenset() if milestones_ok
+                                                 else knowledge.season_milestone_ids(root))) \
+        if away else frozenset()
     left_out = False
     added: dict[str, list[str]] = {}
     names = []

@@ -150,7 +150,7 @@ def test_the_macos_kit_has_an_app_around_the_same_runtime(tmp_path):
     assert "-m nms_savecraft" in launcher and "_runtime/python/bin/python3" in launcher
     assert "<string>NMSSavecraft</string>" in plist and "<string>9.9.9</string>" in plist
     assert "<string>APPL</string>" in plist
-    assert b.MACOS_UNTESTED in readme
+    assert "less tested than the Windows one" in readme and "waiting for" not in readme
     assert "Library/Application Support/HelloGames/NMS" in readme
     assert "com.apple.quarantine NMSSavecraft-9.9.9" in readme and "Proton" not in readme
     assert "7.15.1" in readme and "macOS arm64" in info and "commit abc1234" in info

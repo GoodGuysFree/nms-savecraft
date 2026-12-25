@@ -94,10 +94,20 @@ def test_an_icon_is_found_only_when_its_file_is_there(data):
     assert data.item("OXYGEN", "Substance").icon is None
 
 
+@pytest.mark.parametrize("fmt", [1, 2])
+def test_formats_1_and_2_are_read(tmp_path, fmt):
+    """Format 2 is 1 without the research notes (nmsdata 2.0.0, response 110)."""
+    root = build_root(tmp_path / "nmsdata")
+    path = root / "sets" / "200" / "set.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "format": fmt}),
+                    encoding="utf-8")
+    assert gamedata.GameData(root, "200").build == "200"
+
+
 def test_a_set_of_another_format_is_refused(tmp_path):
     root = build_root(tmp_path / "nmsdata")
     path = root / "sets" / "200" / "set.json"
-    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "format": 2}),
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "format": 3}),
                     encoding="utf-8")
     with pytest.raises(gamedata.GameDataError, match="format"):
         gamedata.GameData(root, "200")

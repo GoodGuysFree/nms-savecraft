@@ -21,9 +21,10 @@ YOUTUBE_URL = "https://www.youtube.com/@goodguysfree"
 DISCORD_URL = "https://discord.gg/goodguysfree"
 
 #: Who gave ideas for the first version (the Discord thread of 2026-11-23; the beta
-#: testers Dimbulb, Rubberduck traveler and FoFE-GrumpyOldSloth, Sapper82nd).
+#: testers Dimbulb, Rubberduck traveler and FoFE-GrumpyOldSloth, Sapper82nd; CamC27, a Mac
+#: tester, by the name he chose, GGF 2026-12-24).
 IDEAS = ("Ninja13268", "B_McLargeHuge", "Dimbulb", "Rubberduck traveler", "FoFE-GrumpyOldSloth",
-         "Sapper82nd")
+         "Sapper82nd", "CamC27")
 
 #: (heading, text, link texts), in the order shown.
 CREDITS = [

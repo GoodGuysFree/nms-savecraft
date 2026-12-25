@@ -86,6 +86,13 @@ def rot_key(m) -> tuple[str, float]:
     return ",".join(str(cols[c][r]) for r in range(3) for c in range(3)), scale
 
 
+#: Most parts and canvas pixels a picture is drawn from (report 0.1.3.t1 F6): a real corvette
+#: has a few hundred parts at most and fits a few thousand pixels a side; a save past either
+#: (damaged or made up) gets no picture rather than minutes of drawing or all the memory.
+MAX_PARTS = 2000
+MAX_PIXELS = 4096 * 4096
+
+
 class CorvetteSet:
     def __init__(self, folder: str | Path):
         self.folder = Path(folder)
@@ -205,6 +212,9 @@ class CorvetteSet:
             x, z = cy * x + sy * z, -sy * x + cy * z
             return x, cp * y - sp_ * z, sp_ * y + cp * z
 
+        blank = bytearray(size * size * 4), size
+        if len(objects) > MAX_PARTS:            # a damaged or made-up save: no picture
+            return blank
         parts = self.assemble(objects)
         draws = []
         for si, m, oi in parts:
@@ -221,6 +231,9 @@ class CorvetteSet:
         y0 = min(dy + s[1] * sc for s, _dx, dy, _z, sc, _o in draws)
         x1 = max(dx + (s[0] + s[2]) * sc for s, dx, _dy, _z, sc, _o in draws)
         y1 = max(dy + (s[1] + s[3]) * sc for s, _dx, dy, _z, sc, _o in draws)
+        if not all(map(math.isfinite, (x0, y0, x1, y1))) or \
+                (x1 - x0 + 2) * (y1 - y0 + 2) > MAX_PIXELS:
+            return blank                        # parts placed absurdly far apart
         W, H = int(x1 - x0) + 2, int(y1 - y0) + 2
         zbuf = [math.inf] * (W * H)
         pix = [None] * (W * H)

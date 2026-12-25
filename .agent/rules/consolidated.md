@@ -41,6 +41,16 @@ save format, the vault, and every live write. Read its `DESIGN.md` for verified 
   under its live-op lock). Never write a save file, lock, or journal directly, and never
   reimplement them here — two implementations of the vault's on-disk contract will diverge.
 - **No push without the maintainer.** No push or release without the maintainer's go.
+- **Mind the blast radius:** before a change reads, lists, opens or starts anything, weigh
+  what it reaches beyond Savecraft's own files, the vault and the game's known save paths,
+  and how that looks to the user and to their operating system. Reach things by exact path;
+  never list or search a whole folder of other programs, another app's folder or sandbox
+  (macOS `~/Library/Containers`), or the user's private data to find ours. Anything that
+  makes the operating system warn or ask the user (macOS privacy prompts such as "tried to
+  access data from other apps", a firewall, UAC or SmartScreen prompt, an antivirus alert)
+  is a defect, even when nothing is read. When a feature truly needs a wider reach, ask the
+  maintainer first; it then asks the user in the app, saying why, before it runs. (A Mac
+  tester saw that warning from a look through every app's sandbox for the game's saves.)
 - **The repo is public:** nothing in it may depend on one developer's own environment. Apply
   "What stays out of the repo" below to every line you add, in code, docs, tests, fixtures,
   screenshots and commit messages.
@@ -210,6 +220,8 @@ Before saying "done":
   `is_game_running() is None` treated as "warn"?
 - No secrets, personal data or save files added, logged, or committed; runtime stayed
   standard-library + core library only?
+- Blast radius: nothing new reaches outside our own files, the vault and the game's save
+  paths, or could make the operating system warn or ask the user?
 - The affected and focused tests pass (the full suite where `tools/affected_tests.py` says so),
   and `git status` is clean with the commit made?
 

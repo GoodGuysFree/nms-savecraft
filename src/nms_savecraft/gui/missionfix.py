@@ -59,7 +59,8 @@ def window(app, root: dict, running: list, repairs: list, note: str = ""):
     tick = ttk.Checkbutton(right, text=ALL_STEPS, variable=every)
     tick.pack(anchor="w")
     sf, steps_tree = scrolled_tree(right, [("state", "", 70), ("step", "Step", 380),
-                                           ("gives", "Gives", 130)], height=14)
+                                           ("gives", "Gives", 130),
+                                           ("links", "Other missions", 220)], height=14)
     sf.pack(fill="both", expand=True, pady=(4, 6))
     bar = ttk.Frame(right)
     bar.pack(fill="x")
@@ -123,7 +124,8 @@ def window(app, root: dict, running: list, repairs: list, note: str = ""):
         said.configure(text=hint.text if hint is not None else "")
         current = None
         for s in missions_.steps(m, root, every.get()):
-            iid = steps_tree.insert("", "end", values=(STATES[s.state], s.words, s.gives))
+            iid = steps_tree.insert("", "end", values=(STATES[s.state], s.words, s.gives,
+                                                            s.links))
             shown[iid] = s
             if s.state == "now":
                 current = iid

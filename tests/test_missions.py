@@ -117,7 +117,7 @@ def test_the_missions_are_listed_with_their_stages_and_titles(data):
 
 
 @pytest.mark.parametrize("mid, context, why", [
-    ("GUIDE1", "ExpeditionContext", "numbers its missions"),   # MissionVersion 38
+    ("GUIDE1", "ExpeditionContext", "numbers this mission"),   # MissionVersion 38
     ("SEASON1", "BaseContext", "expedition milestone"),
     ("COMM1", "BaseContext", "community"),
     ("WITHHELD", "BaseContext", "cannot tell"),
@@ -304,10 +304,25 @@ def test_a_7_16_save_s_missions_are_changed_with_7_16_game_data(data):
     assert missions.why_not(root, mission(root, data, "GUIDE1")) == ""
 
 
+def _older(data, missions_, version=41, build="0"):
+    """An older set beside ``data``'s, of MissionVersion ``version``, whose missions table is
+    ``missions_`` (the game data before an update)."""
+    shard = f"tables/missions/{build}.json"
+    (data.root / shard).write_text(json.dumps({"format": 1, "table": "missions",
+                                               "records": missions_}), encoding="utf-8")
+    (data.root / "sets" / build).mkdir(parents=True)
+    (data.root / "sets" / build / "set.json").write_text(json.dumps({
+        "format": 1, "set": build, "game": {"release": "7.13", "base_versions": [4233],
+                                            "mission_version": version},
+        "tables": {"missions": {"key": "id", "shards": [shard], "status": "complete"}}}),
+        encoding="utf-8")
+
+
 def test_a_7_15_save_s_missions_are_changed_with_7_16_game_data_in_its_own_numbering(data):
-    """7.16's stage lists are 7.15.1's (41) but for one mission the
-    game data withholds; progress is written in the save's own MissionVersion."""
+    """A mission whose stage list 7.16 (42) left as 7.15.1's (41) is changed in a 7.15 save;
+    progress is written in the save's own MissionVersion."""
     _version(data, 42)
+    _older(data, MISSIONS)
     root = save(version=41)
     m = mission(root, data, "GUIDE1")
     assert missions.why_not(root, m) == ""
@@ -319,4 +334,41 @@ def test_a_save_numbering_missions_otherwise_than_the_game_data_is_not_changed(d
     _version(data, 42)
     root = save(version=40)                         # older than 7.14, 7.16 game data
     why = missions.why_not(root, mission(root, data, "GUIDE1"))
-    assert "numbers its missions" in why and "7.14" not in why
+    assert "numbers this mission" in why and "7.14" not in why
+
+
+def test_patch_day_refuses_only_the_missions_the_update_changed(data):
+    """P25: a save of the older MissionVersion keeps every mission the update left numbered
+    alike; one whose stages changed, or that the older data withheld, is refused."""
+    _version(data, 42)
+    before = json.loads(json.dumps(MISSIONS))
+    before["CHAIN"]["stages"].insert(1, stage("Wait"))          # renumbered by the update
+    before["CHAIN"]["finished"] += 1
+    before["STORY1"]["stages"][1]["reward"] = "R_OLD"           # same steps, other reward
+    before["GUIDE1"] = {"class": "Guide", "stage_numbers": "withheld"}
+    _older(data, before)
+    root = save(version=41)
+    assert missions.why_not(root, mission(root, data, "STORY1")) == ""
+    for mid in ("CHAIN", "GUIDE1"):
+        why = missions.why_not(root, mission(root, data, mid))
+        assert "a game update changed it" in why
+
+
+def test_a_save_of_a_newer_game_waits_for_a_newer_savecraft(data):
+    _version(data, 42)
+    _older(data, MISSIONS)
+    root = save(version=43)
+    why = missions.why_not(root, mission(root, data, "STORY1"))
+    assert "newer game" in why and "newer Savecraft" in why
+
+
+def test_the_kit_s_list_of_missions_numbered_alike_is_read_not_worked_out(data):
+    """A kit has no older set's tables: the bundled missions_alike.json says which."""
+    _version(data, 42)
+    (data.root / "sets" / "1" / "missions_alike.json").write_text(
+        json.dumps({"41": ["STORY1"]}), encoding="utf-8")
+    assert data.missions_alike(41) == {"STORY1"}
+    assert data.missions_alike(40) == frozenset() and data.missions_alike(42) == set(MISSIONS)
+    root = save(version=41)
+    assert missions.why_not(root, mission(root, data, "STORY1")) == ""
+    assert missions.why_not(root, mission(root, data, "CHAIN")) != ""

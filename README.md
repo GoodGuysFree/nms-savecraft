@@ -6,7 +6,7 @@ almost every change can be undone.
 
 ## Status
 
-0.1.4 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
+0.1.5 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
 PC). About 5,100 tests (`uv run --extra dev pytest`).
 Development needs the [NMS Save Vault](https://github.com/GoodGuysFree/nms-save-vault)
 checkout beside this one, in a folder named `NMSVault`: its core library comes from there.
@@ -32,6 +32,9 @@ On Windows:
 3. Windows may warn about a program downloaded from the internet (SmartScreen). The launcher is
    the Python Software Foundation's signed `pythonw.exe` renamed; Savecraft has no signature of
    its own. Choose **More info**, then **Run anyway**.
+4. Some antivirus programs (Bitdefender, for one) may flag or quarantine Savecraft, as a new
+   program without a signature. It is a false alarm: check the download against its `.sha256`
+   file, then restore it and add an exception for the `NMSSavecraft` folder.
 
 It carries the game data it needs (item names, icons, pictures) for the game version it was
 built for. It changes saves from game version 7.00 on (an older version's after a question, a
@@ -45,7 +48,7 @@ On Linux and macOS:
   `./NMSSavecraft` in the `NMSSavecraft-<version>` folder. Steam saves (Proton) are changed.
 - **macOS (Apple silicon):** download `NMSSavecraft-<version>-macos-arm64.tar.gz`, extract it,
   and open `NMSSavecraft.app` in the `NMSSavecraft-<version>` folder (its `README.txt` says how to
-  let macOS open it the first time). macOS: waiting for confirmation - if you use it, please report.
+  let macOS open it the first time).
 
 Copy your save folder first: each kit's `README.txt` says where it is and how.
 

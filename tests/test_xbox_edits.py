@@ -202,7 +202,7 @@ def test_the_writer_s_direct_paths_build_for_the_target_s_platform(monkeypatch, 
     data = tmp_path / "save"
     data.write_bytes(b"{}")
     monkeypatch.setattr(writer, "current_member",
-                        lambda place: SimpleNamespace(data_path=data, info=None))
+                        lambda place, *a: SimpleNamespace(data_path=data, info=None))
     monkeypatch.setattr(api, "decode_save", lambda raw, **k: SimpleNamespace(root={}))
 
     def build(root):
@@ -232,7 +232,7 @@ def test_the_writer_s_direct_paths_build_for_a_gog_save_as_gog(monkeypatch, tmp_
     data = tmp_path / "save"
     data.write_bytes(b"{}")
     monkeypatch.setattr(writer, "current_member",
-                        lambda place: SimpleNamespace(data_path=data, info=None))
+                        lambda place, *a: SimpleNamespace(data_path=data, info=None))
     monkeypatch.setattr(api, "decode_save", lambda raw, **k: SimpleNamespace(root={}))
 
     def build(*roots):

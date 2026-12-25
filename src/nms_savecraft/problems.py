@@ -15,6 +15,7 @@ save is checked again once (the kept answers name the kinds they were found with
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -69,6 +70,15 @@ class Look:
     base_version: int | None = None
     newest: object = None       # gamedata.SetInfo of the newest game data, or None
     known_format: bool = True   # the core may write it (api.known_game_version)
+
+    # read once for every detector of a check, not once per detector (GGF 2026-12-24)
+    @functools.cached_property
+    def inventories(self) -> list:
+        return api.inventories_of(self.root)
+
+    @functools.cached_property
+    def no_freighter(self):
+        return freighter.without(self.root)
 
 
 @dataclass(frozen=True)
@@ -337,8 +347,9 @@ def lost_authentication(look: Look) -> list[Problem]:
 
 # --- eggs (Egg check) ----------------------------------------------------------------------
 
-def _holder_words(root: dict, context: str, h: eggcheck.Holder) -> str:
-    for inv in api.inventories_of(root):
+def _holder_words(root: dict, context: str, h: eggcheck.Holder,
+                  inventories: list | None = None) -> str:
+    for inv in api.inventories_of(root) if inventories is None else inventories:
         if (inv.context, inv.owner, inv.index, inv.field) == (context, h.owner, h.index,
                                                               h.field):
             return ie._named(root, inv)
@@ -368,7 +379,8 @@ def eggs(look: Look) -> list[Problem]:
     add the missing item, remove an extra one or one whose record is empty. An egg of a
     creature the game data doesn't know is listed, left as it is (DESIGN.md S7)."""
     root, out = look.root, []
-    for i in eggcheck.judged(eggcheck.issues(root), look.data, look.base_version):
+    for i in eggcheck.judged(eggcheck.issues(root, look.inventories), look.data,
+                             look.base_version):
         label = _egg_label(root, i.context, i.egg)
         where = ("companions", i.egg - 1)       # of either game: the page shows both
         if i.kind == eggcheck.UNKNOWN:
@@ -382,11 +394,12 @@ def eggs(look: Look) -> list[Problem]:
             h = i.items[-1]
             out.append(Problem(
                 "egg", f"{label} has {len(i.items)} egg items (a glitch).",
-                f"Remove the one in {_holder_words(root, i.context, h)}.", context=i.context,
+                f"Remove the one in "
+                f"{_holder_words(root, i.context, h, look.inventories)}.", context=i.context,
                 where=where, args=(i.context, i.egg, "remove", dataclasses.astuple(h))))
         elif i.kind == eggcheck.NO_RECORD:
             h = i.items[0]
-            at = _holder_words(root, i.context, h)
+            at = _holder_words(root, i.context, h, look.inventories)
             out.append(Problem(
                 "egg", f"The egg item in {at} names egg {i.egg}, whose record is empty: it is "
                        f"not a real egg (the Assets page can also rebuild its record from the "
@@ -423,8 +436,8 @@ def damaged(look: Look) -> list[Problem]:
     Technology not installed yet, and nothing damaged: a warning (it is how the
     game leaves what you place until you install it)."""
     root, out = look.root, []
-    none = freighter.without(root)
-    for inv in api.inventories_of(root):
+    none = look.no_freighter
+    for inv in look.inventories:
         if exocraft.never_owned(inv.owner, inv.index, look.data):
             continue                    # the cut Hovercraft: never shown
         if freighter.hides_inventory(inv, none):
@@ -575,8 +588,8 @@ def unknown_items(look: Look) -> list[Problem]:
     if look.data is None or _newer(look):
         return []
     root, out = look.root, []
-    none = freighter.without(root)
-    for inv in api.inventories_of(root):
+    none = look.no_freighter
+    for inv in look.inventories:
         if exocraft.never_owned(inv.owner, inv.index, look.data):
             continue                    # the cut Hovercraft: never shown
         if freighter.hides_inventory(inv, none):
@@ -689,7 +702,7 @@ def expedition_assets(look: Look) -> list[Problem]:
     """What the save's expedition part holds: a new expedition replaces that part, and what is
     in it is lost (marks.py, "E")."""
     held: dict[str, int] = {}
-    none = freighter.without(look.root)
+    none = look.no_freighter
     for a in api.assets_of(look.root):
         if a.context == "expedition" and not freighter.hides_asset(a, none):
             held[a.kind] = held.get(a.kind, 0) + 1

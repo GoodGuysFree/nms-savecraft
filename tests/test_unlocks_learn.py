@@ -166,9 +166,10 @@ def test_recipes_are_the_learnable_ids_by_kind_named_as_the_game_names_them(data
     assert rows["tech", "LAUNCHER"].status == rewards.UNKNOWN
 
 
-def test_on_an_expedition_what_an_expedition_mission_tests_is_left_out(data):
-    assert ("tech", "SEASON_T") in _by(_rows(data))
-    assert ("tech", "SEASON_T") not in _by(_rows(data, expedition=True))
+def test_on_an_expedition_what_an_expedition_mission_tests_is_marked(data):
+    """GGF 2026-12-25 (in place of hiding it): listed, marked as a milestone item."""
+    assert not _by(_rows(data))["tech", "SEASON_T"].milestone
+    assert _by(_rows(data, expedition=True))["tech", "SEASON_T"].milestone
 
 
 def test_words_are_listed_by_race_named_by_their_first_word(data):

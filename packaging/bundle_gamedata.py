@@ -8,9 +8,12 @@ From the game-data export (``sets/<build>/set.json``, ``tables/``, ``icons/128/`
 - of the newest set, every table but the ones Savecraft never reads (:data:`SKIP`);
 - the 128 px icons those tables name (``icon``, and a portal glyph's tablet, ``alt_icon``),
   and no others;
-- the newest set's asset pictures (``pictures/<set>/``), whole, when the export has them.
+- the newest set's asset pictures (``pictures/<set>/``), whole, when the export has them;
+- beside the newest set's ``set.json``, ``missions_alike.json``: for each older MissionVersion
+  the sets have, the missions whose stages it numbers alike (patch day: Savecraft refuses only
+  the missions that changed; the older sets' tables are not bundled to tell it).
 
-Run by ``build_portable.ps1``; standard library only::
+Run by ``build_portable.ps1``; the standard library and Savecraft's own ``missionnumbers``::
 
     python packaging/bundle_gamedata.py <export folder> <kit>/_runtime/app/nms_savecraft/nmsdata
 """
@@ -31,6 +34,8 @@ ICONS = Path("icons") / "128"
 ICON_KEYS = ("icon", "alt_icon")
 #: The asset pictures, one folder per set (index.json, descriptors.json, *.parts).
 PICTURES = Path("pictures")
+#: Beside the newest set's set.json (missionnumbers.FILE).
+MISSIONS_ALIKE = "missions_alike.json"
 
 
 def _sets(source: Path) -> list[tuple[int, Path, dict]]:
@@ -55,6 +60,36 @@ def _icons(node: object, found: set) -> set:
         for value in node:
             _icons(value, found)
     return found
+
+
+def _mission_version(info: dict) -> int:
+    value = (info.get("game") or {}).get("mission_version")
+    return value if isinstance(value, int) and not isinstance(value, bool) else 41
+
+
+def _records(source: Path, info: dict, name: str) -> dict:
+    records: dict = {}
+    for shard in ((info.get("tables") or {}).get(name) or {}).get("shards", []):
+        records.update(json.loads((source / shard).read_text(encoding="utf-8")).get("records")
+                       or {})
+    return records
+
+
+def _missions_alike(source: Path, every: list, newest: tuple) -> dict:
+    """MissionVersion -> the newest set's mission ids that the newest older set of that version
+    numbers alike (``missionnumbers.alike``)."""
+    from nms_savecraft import missionnumbers
+    mine = _mission_version(newest[2])
+    older: dict[int, tuple] = {}
+    for s in every:
+        if s[0] < newest[0] and _mission_version(s[2]) != mine \
+                and (s[2].get("tables") or {}).get("missions"):
+            older[_mission_version(s[2])] = s           # sorted by build: the newest wins
+    if not older:
+        return {}
+    table = _records(source, newest[2], "missions")
+    return {str(v): sorted(missionnumbers.alike(table, _records(source, s[2], "missions")))
+            for v, s in sorted(older.items())}
 
 
 def bundle(source: str | Path, out: str | Path) -> dict:
@@ -110,8 +145,12 @@ def bundle(source: str | Path, out: str | Path) -> dict:
     if there.is_dir():
         shutil.copytree(there, out / PICTURES / build)
         pictures = sum(1 for p in (out / PICTURES / build).rglob("*") if p.is_file())
+    alike = _missions_alike(source, every, newest)
+    (out / newest[1].relative_to(source)).with_name(MISSIONS_ALIKE).write_text(
+        json.dumps(alike, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     report = {"set": build, "release": str(game.get("release", "")), "tables": tables,
-              "icons": copied, "pictures": pictures}
+              "icons": copied, "pictures": pictures,
+              "missions_alike": {v: len(ids) for v, ids in alike.items()}}
     (out / "BUNDLED.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
 

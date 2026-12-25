@@ -39,6 +39,21 @@ def cache_dir() -> Path:
     return app_dir() / "cache"
 
 
+def private_app_dir() -> Path:
+    """:func:`app_dir`, made if missing, readable by this user only on Linux and macOS (report
+    0.1.3.t1 F10: what Savecraft keeps there names save folders and accounts). Windows keeps
+    a user's local app data private by itself. Never raises: a folder it cannot change stays
+    as it is."""
+    path = app_dir()
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix" and path.stat().st_mode & 0o077:
+            path.chmod(0o700)
+    except OSError:
+        pass
+    return path
+
+
 @dataclass(frozen=True)
 class Settings:
     theme: str = "system"

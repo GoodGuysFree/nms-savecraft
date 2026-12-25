@@ -1201,7 +1201,7 @@ class InventoriesPage(ttk.Frame):
         if self.owner_btn.winfo_manager():
             group.append(itemactions.Action(str(self.owner_btn.cget("text")),
                                             self.owner_btn.invoke, self._owner_why, True))
-        if c.owner == "storage" and c.field.startswith("Chest") and c.field[5:6].isdigit():
+        if c.owner == "storage" and c.field.startswith("Chest") and c.field[5:6].isascii() and c.field[5:6].isdigit():
             group.append(itemactions.Action(RENAME_CHEST, lambda: self.rename_chest(c), "",
                                             True))
             group.append(itemactions.Action(COPY_CHEST_NAMES, lambda: self.copy_chest_names(c),
@@ -1822,9 +1822,7 @@ class InventoriesPage(ttk.Frame):
         place = self._place()
         if self.snap is None or place is None:
             return None
-        return next((c for c in self.snap.index.copies
-                     if c.place == place and c.load != "other" and c.asset.kind == "egg"
-                     and c.asset.context == context and c.asset.index == n - 1), None)
+        return self._copies()[1].get((place, context, "egg", n - 1))
 
     def _place(self):
         live_save = self.places.get(self.save.get())
@@ -1841,10 +1839,27 @@ class InventoriesPage(ttk.Frame):
         if inv is None or snap is None or inv.owner not in ("ship", "multitool"):
             return None
         kinds = ("ship", "corvette") if inv.owner == "ship" else ("multitool",)
-        found = next((c for c in snap.index.copies if c.place == place
-                      and c.asset.context == inv.context and c.asset.kind in kinds
-                      and c.asset.index == inv.index), None)
-        return found.asset.model if found is not None else None
+        first = self._copies()[0]
+        found = [first[k] for k in ((place, inv.context, kind, inv.index) for kind in kinds)
+                 if k in first]
+        return min(found)[1].asset.model if found else None
+
+    def _copies(self) -> tuple[dict, dict]:
+        """The read's copies by (place, part, kind, index), built once per read instead of
+        searched through for every inventory and egg slot drawn (GGF 2026-12-24): the first
+        copy of each, as (its place in the list, the copy), and the save-that-loads' first."""
+        snap = self.snap
+        held = getattr(self, "_copies_of", None)
+        if held is not None and held[0] is snap:
+            return held[1], held[2]
+        first, live = {}, {}
+        for n, c in enumerate(snap.index.copies if snap is not None else ()):
+            key = (c.place, c.asset.context, c.asset.kind, c.asset.index)
+            first.setdefault(key, (n, c))
+            if c.load != "other":
+                live.setdefault(key, c)
+        self._copies_of = (snap, first, live)
+        return first, live
 
     def _ref(self, slot) -> ie.SlotRef:
         return ie.SlotRef(tuple(self.container.where), slot.number, slot.item, slot.x, slot.y)
@@ -1989,18 +2004,18 @@ class InventoriesPage(ttk.Frame):
             else:
                 menu.add_command(label="Remove", command=lambda: self._remove(slot, place))
         where = tuple(self.container.where)
-        if not old and ie.can_supercharge(self.container, data, x, y):
+        open_ = set() if old else ie.chargeable_cells(self.container, data)
+        if (x, y) in open_:
             if menu.index("end") is not None:
                 menu.add_separator()
-            boost = [c for c in picks if ie.can_supercharge(self.container, data, *c)]
+            boost = [c for c in picks if tuple(c) in open_]
             menu.add_command(label=several("Supercharge this slot", len(boost)),
                              command=lambda: self._supercharge(boost, place))
         charged = not old and ie.supercharge_all_refused(self.container, data) != \
             ie.NOT_CHARGEABLE
         if charged:
             # the whole technology inventory's, greyed with why
-            if menu.index("end") is not None and not ie.can_supercharge(self.container, data,
-                                                                        x, y):
+            if menu.index("end") is not None and (x, y) not in open_:
                 menu.add_separator()
             if ie.supercharge_all_offered(self.container):     # never for an exocraft
                 itemactions.add(menu, act(SUPERCHARGE_ALL, lambda: self._supercharge_all(place),
@@ -2012,7 +2027,7 @@ class InventoriesPage(ttk.Frame):
                                           self._seed_of(self.container, place))))
         if not old and (x, y) in set(self.container.valid):     # a broken slot, any slot
             if menu.index("end") is not None and (
-                    charged or not ie.can_supercharge(self.container, data, x, y)):
+                    charged or (x, y) not in open_):
                 menu.add_separator()
             broke = ie.damaged_cells(self.container)
             if (x, y) in broke:

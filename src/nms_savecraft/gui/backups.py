@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import contextlib
 import time
+import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, ttk
 
 from nms_save_vault.core import api
 
@@ -57,9 +58,10 @@ def zip_saves(app, parent=None) -> Path | None:
         # what the work needs, read here: never the window's state on its thread
         vault, options = app.vault_root, storage.backup_options(api.zip_live_folders,
                                                                 with_storage(app))
-        with wait_cursor(over) if over is not app else contextlib.nullcontext():
+        with wait_cursor(over) if over is not app else contextlib.nullcontext(), \
+                _progress(app, over) as step:
             made = actions.busy(app, "Backing up your saves...", lambda: api.zip_live_folders(
-                folders, path, replace=True, vault_root=vault, **options))
+                folders, path, replace=True, vault_root=vault, progress=step, **options))
     except (api.LiveZipError, *storage.ERRORS) as exc:  # its words, never a save folder's
         messagebox.showerror(ZIP_TITLE, f"The backup was not made: {actions.why(exc)}",
                              parent=_over(app, over))
@@ -69,6 +71,62 @@ def zip_saves(app, parent=None) -> Path | None:
                                    f"folder{'s' if n != 1 else ''}, in\n{made.path}",
                         parent=_over(app, over))
     return made.path
+
+
+@contextlib.contextmanager
+def _progress(app, over):
+    """A progress bar over ``over`` while the backup runs (report 0.1.3.t1 F12): a window of its
+    own that holds the keyboard and mouse (nothing else can be started meanwhile, GGF
+    2026-12-24) and cannot be closed; it shows "12 of 21 files". Yields the core's
+    ``progress(done, total)``, called on the worker thread: it only stores the numbers, and the
+    window reads them on the Tk thread."""
+    seen = {"done": 0, "total": 0}
+
+    def step(done: int, total: int) -> None:
+        seen["done"], seen["total"] = done, total
+    try:
+        win = tk.Toplevel(over)
+    except tk.TclError:                 # no window to show it over (tests without one)
+        yield step
+        return
+    from .widgets import centre_over
+    win.title(messagebox.window_title(ZIP_TITLE))
+    win.transient(over)
+    win.resizable(False, False)
+    win.protocol("WM_DELETE_WINDOW", lambda: None)          # waits for the backup
+    win.bind("<Escape>", lambda e: "break")                 # and so does Esc
+    label = ttk.Label(win, text="Backing up your saves...", padding=(24, 18, 24, 8))
+    label.pack(anchor="w")
+    bar = ttk.Progressbar(win, mode="determinate", length=340, maximum=1)
+    bar.pack(padx=24, pady=(0, 20))
+    centre_over(win, over)
+    app.backup_progress = (win, bar, label)
+
+    def tick() -> None:
+        if not win.winfo_exists():
+            return
+        done, total = seen["done"], seen["total"]
+        if total:
+            bar.configure(maximum=total, value=done)
+            label.configure(text=f"Backing up your saves: {done:,} of {total:,} files")
+        win.after(100, tick)
+    held = win.grab_current()           # the welcome's hold, given back after
+    try:
+        win.grab_set()
+    except tk.TclError:
+        pass
+    tick()
+    try:
+        yield step
+    finally:
+        app.backup_progress = None
+        try:
+            win.grab_release()
+            win.destroy()
+            if held is not None and held.winfo_exists():
+                held.grab_set()
+        except tk.TclError:
+            pass
 
 
 def _over(app, over):

@@ -4,6 +4,7 @@ write, and read everything again. Every write goes through :mod:`..writer`."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 import re
 import logging
@@ -309,6 +310,43 @@ def change(app):
                 pass
 
 
+@contextmanager
+def batch(app):
+    """A command that holds several changes at once (GGF 2026-12-24: "all checks that can be
+    done ahead of time up front, never inside the loop; the same for what comes after, like
+    redraw"): within it each save's slot is read and judged once (:func:`_member_now`,
+    :func:`_ready`), the saves are checked for being saved since once, and the window
+    refreshes once, at the end, for all the changes held, not after each one."""
+    if getattr(app, "_batch", None) is not None:            # within another: that one ends it
+        yield
+        return
+    app._batch = {"members": {}, "reasons": {}, "held": 0, "disk": False}
+    try:
+        yield
+    finally:
+        done, app._batch = app._batch, None
+        if done["held"]:
+            try:
+                app.on_held()
+                app.stale = True            # until the window shows it
+                app.reload(light=True)      # nothing was written: the vault's history stands
+            except tk.TclError:
+                pass
+
+
+def batched(command):
+    """``command(app, ...)`` run as one :func:`batch`."""
+    @functools.wraps(command)
+    def run(app, *a, **k):
+        with batch(app):
+            return command(app, *a, **k)
+    return run
+
+
+def _batched(app) -> dict | None:
+    return getattr(app, "_batch", None)
+
+
 def _working(app) -> bool:
     """Whether a change is being written now (said in the status bar)."""
     if getattr(app, "working", False):
@@ -406,8 +444,14 @@ def _member_now(app, place) -> api.MemberView:
     """The save the slot at ``place`` loads now (writer.current_member), read under the busy
     pointer: it reads and decrypts every save's meta in the folder, seconds on a slow
     computer (a waiting symbol wherever the user waits)."""
+    kept = _batched(app)
+    if kept is not None and place in kept["members"]:
+        return kept["members"][place]
     with wait_cursor(app):
-        return writer.current_member(place)
+        member = writer.current_member(place)
+    if kept is not None:
+        kept["members"][place] = member
+    return member
 
 
 def _ready(app, places, title: str = "") -> bool:
@@ -422,7 +466,7 @@ def _ready(app, places, title: str = "") -> bool:
             messagebox.showinfo(title or "Make this change",
                                 f"That save cannot be read now: {why(exc)}", parent=app)
             return False
-        reason = writer.readiness(place, member, app.settings.game_data_dir())
+        reason = _readiness(app, place, member)
         if reason:
             messagebox.showinfo(title or "Can't change it now", reason, parent=app)
             return False
@@ -430,6 +474,42 @@ def _ready(app, places, title: str = "") -> bool:
         if found is not None:
             older.append(found)
     return not older or _older_asked(app, older)
+
+
+def _root_now(app, store, place) -> dict:
+    """writer.root_now, read once per save within a :func:`batch` while no change is held for
+    it meanwhile (copying several assets from one save decoded it once per asset)."""
+    kept = _batched(app)
+    if kept is None:
+        return writer.root_now(store, place)
+    key = (place, store.stamp().get(place, 0))
+    roots = kept.setdefault("roots", {})
+    if key not in roots:
+        roots[key] = writer.root_now(store, place)
+    return roots[key]
+
+
+def _source_readiness(app, member) -> str:
+    """writer.source_readiness, once per save within a :func:`batch`."""
+    kept = _batched(app)
+    key = ("source", str(getattr(member, "data_path", id(member))))
+    if kept is not None and key in kept["reasons"]:
+        return kept["reasons"][key]
+    reason = writer.source_readiness(member, app.settings.game_data_dir())
+    if kept is not None:
+        kept["reasons"][key] = reason
+    return reason
+
+
+def _readiness(app, place, member) -> str:
+    """writer.readiness, once per save within a :func:`batch`."""
+    kept = _batched(app)
+    if kept is not None and place in kept["reasons"]:
+        return kept["reasons"][place]
+    reason = writer.readiness(place, member, app.settings.game_data_dir())
+    if kept is not None:
+        kept["reasons"][place] = reason
+    return reason
 
 
 def _older(app, place, member) -> tuple | None:
@@ -455,7 +535,7 @@ def _older_first(app, places) -> bool:
             member = _member_now(app, place)
         except (OSError, ValueError):
             continue
-        if writer.readiness(place, member, app.settings.game_data_dir()):
+        if _readiness(app, place, member):
             continue
         found = _older(app, place, member)
         if found is not None:
@@ -587,6 +667,25 @@ def saved_since_text(app, places: list[Place], dropped: list) -> str:
             f"game left it. Make them again if you still want them:\n\n{lines}")
 
 
+def _rows_by_place(app, snap, beacons: bool) -> dict:
+    """The window's rows by save (with the beacons placed outside a base when ``beacons``),
+    sorted once per read for a whole batch of changes, not gathered again for each."""
+    kept = _batched(app)
+    key = ("rows", id(snap), beacons)
+    if kept is not None and key in kept:
+        return kept[key]
+    rows = list(snap.index.copies)
+    if beacons:
+        from ..assets import beacon_copies       # the Assets page's rows of what was placed
+        rows += beacon_copies(snap.live)        # outside a base
+    found: dict = {}
+    for c in rows:
+        found.setdefault(c.place, []).append(c)
+    if kept is not None:
+        kept[key] = found
+    return found
+
+
 def _with_gone(app, made):
     """``made`` with the rows of what it takes out, as the window shows them now: shown struck
     through until it is applied. The window may show the saves as they were
@@ -598,18 +697,17 @@ def _with_gone(app, made):
     snap = getattr(app, "snapshot", None)
     if not removed or snap is None:
         return made
-    rows = list(snap.index.copies)
-    if any("BaseBuildingObjects" in where for _p, where in removed):
-        from ..assets import beacon_copies       # the Assets page's rows of what was placed
-        rows += beacon_copies(snap.live)        # outside a base
-    stamp = getattr(snap, "held_stamp", None)
     places = {place for place, _where in removed}
+    by_place = _rows_by_place(app, snap,
+                              any("BaseBuildingObjects" in where for _p, where in removed))
+    rows = [c for p in places for c in by_place.get(p, ())]
+    stamp = getattr(snap, "held_stamp", None)
     # None: the state the window shows of that save was taken back since; its rows cannot be
     # found where this change takes something out, so none is struck
     since = {p: app.held.since(p, stamp) if stamp is not None else [] for p in places}
     gone = []
     for c in rows:
-        if c.place not in places or c.load == "other" or since[c.place] is None:
+        if c.load == "other" or since[c.place] is None:
             continue
         where = tuple(c.asset.where or ())
         for batch in since[c.place]:
@@ -714,7 +812,11 @@ def _hold_change(app, places: list[Place], make, reads: tuple = (),
                  into: tuple | None = None, title: str = "") -> held.Change | None:
     if not _ready(app, places, title):
         return None
-    changed = app.held.changed_on_disk() if app.held else []
+    kept = _batched(app)
+    looked = kept is not None and kept["disk"]
+    if kept is not None:
+        kept["disk"] = True
+    changed = app.held.changed_on_disk() if app.held and not looked else []
     if changed:                         # said; the change asked for is made all the same
         _saved_since(app, changed)
         if set(changed) & set(reads):
@@ -777,12 +879,19 @@ def _hold_change(app, places: list[Place], make, reads: tuple = (),
     finally:
         app.configure(cursor="")
     timing.log.info("change held in %.2fs: %s", time.perf_counter() - began, made.change.what)
-    app.set_status(f"{made.change.what[:1].upper()}{made.change.what[1:]}: not written yet. "
-                   f"Apply All Changes (on the Changes page) writes it.")
+    _held_status(app, made.change.what)
+    if kept is not None:                # the batch refreshes once, at its end
+        kept["held"] += 1
+        return made.change
     app.on_held()
     app.stale = True                    # until the window shows it
     app.reload(light=True)              # nothing was written: the vault's history stands
     return made.change
+
+
+def _held_status(app, what: str) -> None:
+    app.set_status(f"{what[:1].upper()}{what[1:]}: not written yet. "
+                   f"Apply All Changes (on the Changes page) writes it.")
 
 
 def _drops_question(app, drops) -> str:
@@ -809,7 +918,7 @@ def _under_the_limit(app, edit: edits.Edit, made) -> bool:
             was = made.befores.get(place)
             now = made.roots.get(place)
             before = construction.totals(was if was is not None
-                                         else writer.root_now(store, place))
+                                         else _root_now(app, store, place))
             after = construction.totals(now if now is not None else api.parse_text(text))
             out += [(place, *hit) for hit in construction.reached(before, after)]
         return out
@@ -856,7 +965,7 @@ def _unlocks_wanted(app, edit: edits.Edit, made, into: str = "") -> list | None:
             # the saves the change was made from and makes, parsed once already (2026-11-23)
             before = made.befores.get(place)
             after = made.roots.get(place)
-            before = before if before is not None else writer.root_now(store, place)
+            before = before if before is not None else _root_now(app, store, place)
             after = after if after is not None else api.parse_text(text)
             try:                        # any account Savecraft changes (core 0.6.5.4: Xbox too)
                 account = api.read_account(place.folder)
@@ -1543,10 +1652,17 @@ def learn_unlocks(app, place: Place, chosen: list) -> held.Change | None:
     data = app.snapshot.data if app.snapshot is not None else None
     ids = tuple(r.id for r in fresh)
     store = app.held                    # the worker holds no window (as run_edit's)
+    risky = [r.name for r in fresh if r.milestone]
+    # what the running expedition's milestones name: only after the strongest warning,
+    # ticked (GGF 2026-12-25); asked once, before anything else, for all of them
+    if risky:
+        from . import milestonewarn
+        if not milestonewarn.asked(app, risky):
+            return None
 
     def make():
-        edit, made = writer.make_held(store, place,
-                                      lambda root: rewards.learn(root, fresh, data))
+        edit, made = writer.make_held(store, place, lambda root: rewards.learn(
+            root, fresh, data, milestones_ok=bool(risky)))
         return edit, dataclasses.replace(made, change=dataclasses.replace(
             made.change, learns=(place, ids)))
     return run_made(app, [place], make)
@@ -1781,7 +1897,7 @@ def fix_mission(app, place: Place) -> held.Change | None:
     data = app.snapshot.data if app.snapshot is not None else None
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         found = missions_.missions(root, data)
         fixes = missions_.needed_repairs(root, data)
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
@@ -2271,6 +2387,17 @@ ROOM_WORDS = {"multitool": "multi-tool slot", "ship": "ship slot",
 REPLACES = ("exocraft", "freighter")
 
 
+def _locations(app, snap) -> list:
+    """The read's saved locations of the saves that load, picked out once per read (each of
+    several chosen went through every row of every save)."""
+    held = getattr(app, "_locations_of", None)
+    if held is not None and held[0] is snap:
+        return held[1]
+    found = [c for c in snap.index.copies if not c.load and c.asset.kind == "location"]
+    app._locations_of = (snap, found)
+    return found
+
+
 def _target_why(app, copy) -> Callable[[object, str], str]:
     """Why the save at a place, in a game, cannot take ``copy`` ("" when it can): it holds the
     same one there already, or it has no room for one more of its kind (as cached of each
@@ -2282,8 +2409,8 @@ def _target_why(app, copy) -> Callable[[object, str], str]:
     kind = "ship" if copy.asset.kind == "corvette" else copy.asset.kind
     wanted = tuple((copy.asset.facts or {}).get("system") or ()) if kind == "system" else ()
     if kind == "location" and snap is not None:     # the game's own rule (U30)
-        holds |= {(c.place, c.asset.context) for c in snap.index.copies
-                  if not c.load and copies.same_destination(copy.asset, c.asset)}
+        holds |= {(c.place, c.asset.context) for c in _locations(app, snap)
+                  if copies.same_destination(copy.asset, c.asset)}
 
     def why(place, game: str) -> str:
         if kind == "system":            # its player was there (U30): the list says no galaxy
@@ -2701,7 +2828,7 @@ def set_traits(app, copy) -> held.Change | None:
     data = snap.data if snap is not None else None
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, copy.place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, copy.place))
         now = edits.traits(root, copy.asset)
         size = edits.pet_size(root, copy.asset)
         normal = edits.normal_size(data, edits.creature_of(root, copy.asset))
@@ -2821,12 +2948,12 @@ def _copy_from(app, place: Place, *, songs: bool, seed: str | None = None) -> he
         return None
     try:
         member = _member_now(app, place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Copy a settlement or song", reason, parent=app)
             return None
         store = app.held
-        source = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+        source = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         found: list = list(settlements_.claimed(source))
         if songs:
             found += songs_.songs(source)
@@ -2914,6 +3041,7 @@ def _places_ready(app, chosen: list, title: str = "") -> bool:
     return one_platform(app, places) and _ready(app, places, title)
 
 
+@batched
 def set_class_many(app, chosen: list) -> int:
     """Give every ship and multi-tool of ``chosen`` the class picked once for all,
     each its own held change, as Set class... gives one
@@ -3041,6 +3169,19 @@ def egg_question(egg: str, homes: list[str]) -> str:
     return f"Move the {egg} to {places} first?"
 
 
+def _egg_holders(app, snap) -> set:
+    """(place, part, owner, index) of every inventory the read shows holding an egg's item,
+    found once per read, not by going through every stack of every save for each asset."""
+    held = getattr(app, "_egg_holders_of", None)
+    if held is not None and held[0] is snap:
+        return held[1]
+    found = {(s.place, s.context, s.owner, s.index) for s in snap.found.stacks
+             if copies.egg_number(s.item) is not None}
+    app._egg_holders_of = (snap, found)
+    return found
+
+
+@batched
 def _egg_first(app, copy) -> bool:
     """A ship, a multi-tool or an exocraft holding an egg's item cannot leave its save: the
     item names an egg there (S25). Offer to move the egg to the exosuit or the freighter of
@@ -3048,14 +3189,13 @@ def _egg_first(app, copy) -> bool:
     offer cannot help, the change's own refusal says why."""
     snap = app.snapshot
     a = copy.asset
-    if app.read_only or snap is None or a.kind not in _EGG_HOLDERS or not any(
-            (s.place, s.context, s.owner, s.index) == (
-                copy.place, a.context, _INVENTORY_OWNER.get(a.kind, a.kind), a.index)
-            and copies.egg_number(s.item) is not None for s in snap.found.stacks):
+    if app.read_only or snap is None or a.kind not in _EGG_HOLDERS or (
+            copy.place, a.context, _INVENTORY_OWNER.get(a.kind, a.kind), a.index) \
+            not in _egg_holders(app, snap):
         return True                     # none shown: no save is read for nothing
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, copy.place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, copy.place))
         eggs = copies.eggs_held(root, a)
         homes = [h for h in copies.egg_homes(root, a.context, room=max(1, len(eggs)))
                  if h.owner != "storage"]
@@ -3180,6 +3320,7 @@ def other_game(copy) -> str:
     return "expedition" if copy.asset.context == "base" else "base"
 
 
+@batched
 def copy_to_games(app, chosen: list) -> int:
     """Copy every one of ``chosen`` into its own save's other game,
     each its own held change, as Copy to the expedition (or the main game) copies one
@@ -3410,6 +3551,7 @@ def _own_games(chosen: list) -> set:
     return {(c.place, c.asset.context) for c in chosen if c.asset.kind != "system"}
 
 
+@batched
 def park_many(app, chosen: list) -> int:
     """Park every asset of ``chosen`` in the vault's storage after one question for all, its
     notes for each, each its own held change (a question an asset
@@ -3486,6 +3628,7 @@ def _no_room_each(app, going: list, title: str, done: str) -> bool:
     return True
 
 
+@batched
 def move_many(app, chosen: list) -> int:
     """Move every asset of ``chosen`` into one save the user picks, each its own held move;
     how many were held. A save that cannot take them all is greyed, naming the one it cannot
@@ -3530,6 +3673,7 @@ def move_many(app, chosen: list) -> int:
     return held_
 
 
+@batched
 def copy_many(app, chosen: list, into: tuple | None = None, *, paste: bool = False,
               batch: bool = False) -> int:
     """Copy every asset of ``chosen`` into one save the user picks, each its own held change,
@@ -3579,6 +3723,7 @@ def copy_many(app, chosen: list, into: tuple | None = None, *, paste: bool = Fal
     return held_
 
 
+@batched
 def paste_many_saves(app, chosen: list, places: list) -> int:
     """The assets of a clipboard clip pasted into every save of ``places`` (the Saves page's
     Ctrl+V with several selected), each into the game it plays, as Ctrl+V on the Assets page
@@ -3606,6 +3751,7 @@ def paste_many_saves(app, chosen: list, places: list) -> int:
     return held_
 
 
+@batched
 def delete_many(app, chosen: list) -> int:
     """Delete every ship and corvette of ``chosen`` after one question for all,
 each its own held change, as Delete ship... deletes one (:func:`delete_ship`: its
@@ -3725,6 +3871,7 @@ def fetch_stored(app, stored, into: tuple[Place, str] | None = None) -> held.Cha
     return made
 
 
+@batched
 def park_stacks(app, place: Place, refs: list, shown: list[str], details: list[dict]) -> int:
     """Park stacks of the Inventories page in the vault's storage
     ("park STACKS from Inventories again"): one question for all, its notes for each, each
@@ -4092,6 +4239,7 @@ def _other_read(app, held) -> tuple[dict | None, str, bool]:
         return None, f"The slot's other save cannot be read now: {why(exc)}", True
 
 
+@batched
 def copy_from_others(app, chosen: list) -> int:
     """Copy every one of ``chosen`` (each in its slot's other save, S47) into the save its slot
     loads, each its own held change, as Copy into the save
@@ -4190,14 +4338,14 @@ def _copy_into(app, copy, to: Place, game: str, *, ready: bool = False):
         return None
     try:
         member = _member_now(app, copy.place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Copy to another save", reason, parent=app)
             return None
         if not _egg_first(app, copy):
             return None
         store = app.held
-        source = busy(app, "Reading the save...", lambda: writer.root_now(store, copy.place))
+        source = busy(app, "Reading the save...", lambda: _root_now(app, store, copy.place))
     except (OSError, ValueError, api.SaveDecodeError) as exc:
         messagebox.showinfo("Copy to another save",
                             f"The save it comes from cannot be read now: {why(exc)}",
@@ -4272,12 +4420,12 @@ def export_to(app, copy) -> Path | None:
         return None
     try:
         member = _member_now(app, copy.place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Export to a file", reason, parent=app)
             return None
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, copy.place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, copy.place))
         data = share.export_asset(root, copy.asset, member.info.base_version)
     except edits.EditError as exc:
         messagebox.showinfo("Export to a file", str(exc), parent=app)
@@ -4364,6 +4512,7 @@ def _free_name(folder: Path, name: str) -> Path:
     return path
 
 
+@batched
 def export_many(app, chosen: list) -> list[Path]:
     """Save every shareable asset of ``chosen`` as a Savecraft file into one folder the user
     picks, never over a file there; their saves are only read (also while the game runs).
@@ -4382,7 +4531,7 @@ def export_many(app, chosen: list) -> list[Path]:
     for copy in shareable:
         try:
             member = _member_now(app, copy.place)
-            reason = writer.source_readiness(member, app.settings.game_data_dir())
+            reason = _source_readiness(app, member)
             if reason:
                 refused.append(f"{copy.asset.name or copies.A.get(copy.asset.kind, 'one')}: {reason}")
                 continue
@@ -4390,7 +4539,7 @@ def export_many(app, chosen: list) -> list[Path]:
                 refused.append(f"{copy.asset.name or copies.A.get(copy.asset.kind, 'one')}: it "
                                f"holds an egg's item")
                 continue
-            root = busy(app, "Reading the saves...", lambda p=copy.place: writer.root_now(store, p))
+            root = busy(app, "Reading the saves...", lambda p=copy.place: _root_now(app, store, p))
             data = share.export_asset(root, copy.asset, member.info.base_version)
             path = _free_name(Path(folder), _file_name(app, copy))
             path.write_bytes(data)
@@ -4561,6 +4710,7 @@ def _file_asked(app, name: str, made: edits.Edit) -> edits.Edit:
     return dataclasses.replace(made, ask=f"{name}: {rest}" if rest else "")
 
 
+@batched
 def _import_many(app, files: list[Path], into: tuple[Place, str] | None = None
                  ) -> held.Change | None:
     """Several files into one Steam save the user picks (``into``: the one a page shows), a
@@ -4667,7 +4817,7 @@ def take_look(app, copy) -> None:
         return
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, copy.place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, copy.place))
         donors = copies.look_donors(root, copy.asset)
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Take the look of another ship",
@@ -4708,7 +4858,7 @@ def take_look(app, copy) -> None:
         if reason:
             messagebox.showinfo("Take the look of another ship", reason, parent=app)
             return
-        source = busy(app, "Reading the save...", lambda: writer.root_now(store, other.place))
+        source = busy(app, "Reading the save...", lambda: _root_now(app, store, other.place))
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Take the look of another ship",
                             f"That save cannot be read now: {why(exc)}", parent=app)
@@ -4911,7 +5061,7 @@ def get_unstuck(app, place: Place) -> api.WriteResult | None:
         return None
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         context = travel.active_context(root)       # the one the game loads
         places = travel.destinations(root, context)
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
@@ -4946,7 +5096,7 @@ def go_to_planet(app, place: Place) -> held.Change | None:
         return None
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         context = travel.active_context(root)       # the one the game loads
         here = travel.here(root, context)
         at = goto.player_latlong(root, context)
@@ -5224,13 +5374,13 @@ def learn_from(app, place: Place | list[Place]) -> held.Change | None:
     store = app.held
     try:
         member = _member_now(app, other.place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Learn from another save", reason, parent=app)
             return None
-        source = busy(app, "Reading the save...", lambda: writer.root_now(store, other.place))
+        source = busy(app, "Reading the save...", lambda: _root_now(app, store, other.place))
         targets = [(p, busy(app, "Reading the saves..." if len(places) > 1 else
-                            "Reading the save...", lambda q=p: writer.root_now(store, q)))
+                            "Reading the save...", lambda q=p: _root_now(app, store, q)))
                    for p in places]
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Learn from another save",
@@ -5270,6 +5420,7 @@ def learn_from(app, place: Place | list[Place]) -> held.Change | None:
         reads=(other.place,), title="Learn from another save")
 
 
+@batched
 def _learn_from_all(app, sources: list, places: list[Place], part) -> held.Change | None:
     """Teach each save at ``places`` what any of ``sources`` knows, of the kinds ticked, one
     change for each. A source of another game version, or one that cannot be read now, is
@@ -5280,7 +5431,7 @@ def _learn_from_all(app, sources: list, places: list[Place], part) -> held.Chang
     for s in sources:
         try:
             member = _member_now(app, s.place)
-            reason = writer.source_readiness(member, app.settings.game_data_dir())
+            reason = _source_readiness(app, member)
             if reason:
                 reasons.append(reason)
                 # one whose meta cannot be read now is not "of another version"
@@ -5289,7 +5440,7 @@ def _learn_from_all(app, sources: list, places: list[Place], part) -> held.Chang
                 else:
                     older += 1
                 continue
-            root = busy(app, "Reading the saves...", lambda p=s.place: writer.root_now(store, p))
+            root = busy(app, "Reading the saves...", lambda p=s.place: _root_now(app, store, p))
         except (OSError, ValueError, api.SaveDecodeError, edits.EditError):
             unreadable += 1                 # one save that cannot be read stops no other
             continue
@@ -5332,7 +5483,7 @@ def _learn_from_all(app, sources: list, places: list[Place], part) -> held.Chang
     found, games, season = [], [], False
     for p in ok:
         try:
-            root = busy(app, "Reading the saves...", lambda q=p: writer.root_now(store, q))
+            root = busy(app, "Reading the saves...", lambda q=p: _root_now(app, store, q))
             counts = busy(app, "Reading the saves...", lambda r=root: counts_of(r))
         except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
             if not many:
@@ -5378,6 +5529,7 @@ def _learn_from_all(app, sources: list, places: list[Place], part) -> held.Chang
     return last
 
 
+@batched
 def _learn_many(app, other, name: str, source: dict, targets: list, part) -> held.Change | None:
     there = travel.active_context(source)
     places = [p for p, _root in targets]
@@ -5468,6 +5620,7 @@ LOOK_CHOICES = ("The look the player wears", "The look and the six saved outfits
 _VEHICLE_CHOICE = {2: "freighter", 3: "skiff"}
 
 
+@batched
 def take_player_look(app, place: Place | list[Place]) -> held.Change | None:
     """Give the save at ``place``'s player the look another save's player wears, and when
     asked the saved outfits too; or its freighter's or skiff's look (appearance.py), each
@@ -5497,12 +5650,12 @@ def take_player_look(app, place: Place | list[Place]) -> held.Change | None:
     other, store = sources[picked], app.held
     try:
         member = _member_now(app, other.place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Take the player's look", reason, parent=app)
             return None
-        source = busy(app, "Reading the save...", lambda: writer.root_now(store, other.place))
-        targets = [(p, busy(app, "Reading the saves...", lambda q=p: writer.root_now(store, q)))
+        source = busy(app, "Reading the save...", lambda: _root_now(app, store, other.place))
+        targets = [(p, busy(app, "Reading the saves...", lambda q=p: _root_now(app, store, q)))
                    for p in places] if len(places) > 1 else []
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Take the player's look",
@@ -5563,7 +5716,7 @@ def set_currencies(app, place: Place) -> None:
         return
     try:
         store = app.held
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         now = edits.currencies(root, "base")
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Currencies",
@@ -5650,7 +5803,7 @@ def collect_quicksilver(app, place: Place, others: list[Place] | None = None):
         out = []
         for p in ok:
             try:
-                root = writer.root_now(store, p)
+                root = _root_now(app, store, p)
                 out.append((p, edits.currencies(root, "base").get("Quicksilver") or 0))
             except (OSError, ValueError, api.SaveDecodeError, edits.EditError):
                 out.append((p, None))   # left out, and said
@@ -5750,6 +5903,7 @@ def set_currencies_many(app, places: list[Place]) -> None:
     centre_over(win, app)
 
 
+@batched
 def currencies_for(app, places: list[Place], wanted: dict[str, int]) -> int:
     """Set ``wanted`` (currency -> amount) in every save of ``places`` that may be changed,
     after one question; one held change for each save. How many were held."""
@@ -5834,6 +5988,7 @@ def copy_save_clip(app, place: Place):
     return clip
 
 
+@batched
 def paste_save_clip(app, clip, places: list[Place], title: str = SAVE_PASTE) -> int:
     """Paste the whole-save clip ``clip`` into every save of ``places``: one question for all,
     then one held change for each save (each undone on its own); a save that cannot take it
@@ -5875,7 +6030,7 @@ def paste_save_clip(app, clip, places: list[Place], title: str = SAVE_PASTE) -> 
         out, accounts = [], {}
         for p in ok:
             try:
-                root = writer.root_now(store, p)
+                root = _root_now(app, store, p)
                 saveclip.paste(clip, root, data, bases.get(p))
             except edits.EditError as exc:
                 out.append((p, _left_words(str(exc)), False))
@@ -6170,7 +6325,7 @@ def copy_outfit(app, source: Place, outfit) -> held.Change | None:
             if reason:
                 messagebox.showinfo("Copy outfit", reason, parent=app)
                 return None
-        root = busy(app, "Reading the save...", lambda: writer.root_now(store, target))
+        root = busy(app, "Reading the save...", lambda: _root_now(app, store, target))
         have = outfits_.outfits_of(root)
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Copy outfit",
@@ -6259,7 +6414,7 @@ def export_outfit(app, place: Place, outfit) -> Path | None:
     name = outfit.name or (outfits_.PRESET_NAME if outfit.preset else "")
     try:
         member = _member_now(app, place)
-        reason = writer.source_readiness(member, app.settings.game_data_dir())
+        reason = _source_readiness(app, member)
         if reason:
             messagebox.showinfo("Export to a file", reason, parent=app)
             return None
@@ -6332,7 +6487,7 @@ def import_outfit(app, place: Place, slot: int | None) -> held.Change | None:
     if slot is None:
         try:
             store = app.held
-            root = busy(app, "Reading the save...", lambda: writer.root_now(store, place))
+            root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
         except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
             messagebox.showinfo("Import from a file",
                                 f"That save cannot be read now: {why(exc)}", parent=app)

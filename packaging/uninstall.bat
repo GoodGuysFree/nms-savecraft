@@ -16,6 +16,9 @@ rem  that deleting it succeeds.
 rem ---------------------------------------------------------------------------
 
 set "INSTALL_DIR=%LOCALAPPDATA%\Programs\NMSSavecraft"
+rem  Windows tools by their full paths: a bare name is looked for in this folder
+rem  first, where a copied file of that name would run instead (report 0.1.3.t1 F8).
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "EXE=NMSSavecraft.exe"
 set "CONSOLE=NMSSavecraft-console.exe"
 set "LNK_NAME=NMS Savecraft.lnk"
@@ -106,10 +109,10 @@ exit /b 1
 rem ---------------------------------------------------------------------------
 :running
 rem  errorlevel 0 when a Savecraft launcher is running from the install folder.
-powershell -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $p = Get-Process -Name 'NMSSavecraft', 'NMSSavecraft-console' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }; if ($p) { exit 0 } else { exit 1 }"
+"%PS%" -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $p = Get-Process -Name 'NMSSavecraft', 'NMSSavecraft-console' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }; if ($p) { exit 0 } else { exit 1 }"
 exit /b %errorlevel%
 
 :rmlinks
 rem  errorlevel 0 when a shortcut was removed.
-powershell -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $w = New-Object -ComObject WScript.Shell; $n = 0; foreach ($f in 'Desktop', 'Programs') { $p = [Environment]::GetFolderPath($f); if (-not $p) { continue }; $l = Join-Path $p $env:LNK_NAME; if (-not (Test-Path -LiteralPath $l)) { continue }; $t = $w.CreateShortcut($l).TargetPath; if ($t -and $t.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $l -Force; $n++ } }; if ($n) { exit 0 } else { exit 1 }"
+"%PS%" -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $w = New-Object -ComObject WScript.Shell; $n = 0; foreach ($f in 'Desktop', 'Programs') { $p = [Environment]::GetFolderPath($f); if (-not $p) { continue }; $l = Join-Path $p $env:LNK_NAME; if (-not (Test-Path -LiteralPath $l)) { continue }; $t = $w.CreateShortcut($l).TargetPath; if ($t -and $t.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $l -Force; $n++ } }; if ($n) { exit 0 } else { exit 1 }"
 exit /b %errorlevel%

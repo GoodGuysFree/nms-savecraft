@@ -132,7 +132,8 @@ def hide_bar(app) -> None:
 
 def open_page(app) -> None:
     release = getattr(app, "release", None)
-    webbrowser.open(release.page_url if release is not None else updates.RELEASES_PAGE)
+    webbrowser.open(updates.release_page(release.page_url) if release is not None
+                    else updates.RELEASES_PAGE)
 
 
 def open_notes(app) -> None:

@@ -37,6 +37,15 @@ ROOT = Path(__file__).resolve().parent.parent
 PYTHON_VERSION = "3.12.12"
 PBS_RELEASE = "20251217"
 PBS_BASE = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_RELEASE}"
+#: The runtimes' SHA-256, pinned here from python-build-standalone's published SHA256SUMS
+#: (report 0.1.3.t1 F9: a list fetched on the first download was trusted as it came). A new
+#: PBS_RELEASE or Python needs its two lines here.
+RUNTIME_SHA256 = {
+    "cpython-3.12.12+20251217-aarch64-apple-darwin-install_only_stripped.tar.gz":
+        "341f9fa5d92a019475ac88a90b5a06746245848d3852ed8609751cd2bb8d2b3b",
+    "cpython-3.12.12+20251217-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz":
+        "9f5474351378aeca746ee8a2ff3b187edec71d791ef92827eca14ab5b0e15441",
+}
 #: Where a runtime downloaded before is kept: NMS Save Vault's cache first (beside this repo).
 CACHES = (ROOT.parent / "NMSVault" / "build" / "runtime-cache", ROOT / "build" / "runtime-cache")
 #: Proof that the runtime can draw the window, and with Tk 8.6, the one the app runs on.
@@ -46,7 +55,6 @@ LEFT_OUT = ("lz4", "__pycache__")
 KIT = "NMSSavecraft"
 BUNDLE_ID = "com.goodguysfree.nmssavecraft"
 #: Said wherever the macOS kit is offered: nobody has run it on a Mac yet.
-MACOS_UNTESTED = "macOS: waiting for confirmation - if you use it, please report"
 ISSUES = "https://github.com/GoodGuysFree/nms-savecraft/issues"
 
 
@@ -275,8 +283,7 @@ releases page.""",
 
 def readme(target: Target, version: str, game_data: str) -> str:
     title = f"NMS Savecraft {version} -- portable kit for {target.title} ({target.arch})"
-    status = (MACOS_UNTESTED if target.key == "macos"
-              else f"The {target.title} kit is new and less tested than the Windows one.")
+    status = f"The {target.title} kit is new and less tested than the Windows one."
     return f"""\
 {title}
 {"=" * len(title)}
@@ -321,8 +328,12 @@ def _sha256(path: Path) -> str:
 
 
 def runtime_tarball(target: Target) -> Path:
-    """The target's runtime, from a cache or downloaded, checked against SHA256SUMS."""
+    """The target's runtime, from a cache or downloaded, checked against its pinned SHA-256
+    (RUNTIME_SHA256)."""
     name = target.runtime
+    expected = RUNTIME_SHA256.get(name)
+    if expected is None:
+        raise SystemExit(f"{name} has no pinned SHA-256 in RUNTIME_SHA256; add it first.")
     found = next((c / name for c in CACHES if (c / name).is_file()), None)
     cache = CACHES[-1]
     if found is None:
@@ -333,17 +344,8 @@ def runtime_tarball(target: Target) -> Path:
                 (cache / (name + ".part")).open("wb") as fh:
             shutil.copyfileobj(r, fh)
         (cache / (name + ".part")).replace(found)
-    sums = next((c / f"SHA256SUMS-{PBS_RELEASE}" for c in CACHES
-                 if (c / f"SHA256SUMS-{PBS_RELEASE}").is_file()), None)
-    if sums is None:
-        cache.mkdir(parents=True, exist_ok=True)
-        sums = cache / f"SHA256SUMS-{PBS_RELEASE}"
-        with urllib.request.urlopen(f"{PBS_BASE}/SHA256SUMS", timeout=60) as r:
-            sums.write_bytes(r.read())
-    expected = next((line.split()[0] for line in sums.read_text("utf-8").splitlines()
-                     if line.endswith(f"  {name}")), None)
-    if expected is None or _sha256(found) != expected:
-        raise SystemExit(f"{name} does not match its published SHA-256; not used.")
+    if _sha256(found) != expected:
+        raise SystemExit(f"{name} does not match its pinned SHA-256; not used.")
     return found
 
 

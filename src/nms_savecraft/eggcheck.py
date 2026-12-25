@@ -106,11 +106,12 @@ def _ids(node: object) -> list[int]:
     return out
 
 
-def issues(root: dict) -> list[Issue]:
+def issues(root: dict, inventories: list | None = None) -> list[Issue]:
     """Every egg of the decoded save ``root`` whose record and items do not match, context by
-    context, by egg number."""
+    context, by egg number. ``inventories``: all of its inventories when found already (the
+    save is then not walked again for them)."""
     _save, contexts = api.contexts_of(root)
-    inventories = api.inventories_of(root)
+    inventories = api.inventories_of(root) if inventories is None else inventories
     out: list[Issue] = []
     for name, ctx in contexts.items():
         psd = ctx.psd

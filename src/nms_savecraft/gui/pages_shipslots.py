@@ -1028,7 +1028,10 @@ class ShipSlotsPage(ttk.Frame):
                   style="Muted.TLabel").pack(side="left")
         ttk.Label(top, text="  " + self._kind(card), style="Muted.TLabel").pack(side="left")
         if card.corvette:
-            ttk.Label(top, text="May be inaccurate", style="Danger.TLabel").pack(side="right")
+            note = ttk.Label(top, text="May be inaccurate", style="Danger.TLabel")
+            note.pack(side="right")
+            from .pages_assets import INACCURATE_WHY
+            itemactions.tip(note, INACCURATE_WHY)
         box = ttk.Frame(frame, height=px(self, PICTURE_HEIGHT))
         box.pack(fill="x", pady=4)
         box.pack_propagate(False)

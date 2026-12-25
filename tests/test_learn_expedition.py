@@ -12,7 +12,7 @@ from nms_save_vault.core import api, testing
 from nms_savecraft import knowledge
 from nms_savecraft.gui import learning
 
-from .test_gui import close, world  # noqa: F401 - the fixture
+from .test_gui import app, close, world  # noqa: F401 - the fixtures
 from .test_learn_story import ALL_WORDS, _applied, _Data, _rec, _save
 from .test_learn_window import _App, _app, root  # noqa: F401 - the fixture
 
@@ -212,16 +212,19 @@ def _away(root, edit):
     return api.get(api.parse_text(text), "ExpeditionContext", "PlayerStateData")
 
 
-def test_unlocks_on_an_expedition_list_nothing_its_season_names(data):  # noqa: F811
+def test_unlocks_on_an_expedition_mark_its_milestone_items_and_hide_its_drops(data):  # noqa: F811
+    """GGF 2026-12-25 (in place of P41's hiding them): the running expedition's milestone
+    items are listed, marked; what the season drops on every load is not."""
     root = testing.obfuscated(_away_raw())
-    season = knowledge.season_ids(root)
-    assert season == {"LAUNCHER", "B_DECOR"}
-    rows = unlocks._by(unlocks._rows(data, expedition=True, season=season))
-    assert ("tech", "LAUNCHER") not in rows and ("parts", "B_DECOR") not in rows
-    assert ("tech", "TREE_T") in rows and ("parts", "BUILDBED") in rows
-    # its main game lists them (the season counts only on an expedition)
-    every = unlocks._by(unlocks._rows(data, season=season))
-    assert ("tech", "LAUNCHER") in every
+    assert knowledge.season_ids(root) == {"LAUNCHER", "B_DECOR"}
+    season, drops = knowledge.season_milestone_ids(root), knowledge.season_drop_ids(root)
+    assert season == {"LAUNCHER"} and drops == {"B_DECOR"}
+    rows = unlocks._by(unlocks._rows(data, expedition=True, season=season, drops=drops))
+    assert rows["tech", "LAUNCHER"].milestone and ("parts", "B_DECOR") not in rows
+    assert not rows["tech", "TREE_T"].milestone and ("parts", "BUILDBED") in rows
+    # its main game marks nothing (the season counts only on an expedition)
+    every = unlocks._by(unlocks._rows(data, season=season, drops=drops))
+    assert not every["tech", "LAUNCHER"].milestone and ("parts", "B_DECOR") in every
 
 
 def test_learn_into_an_expedition_leaves_the_season_s_ids_out_and_warns_first(data):  # noqa: F811
@@ -234,6 +237,9 @@ def test_learn_into_an_expedition_leaves_the_season_s_ids_out_and_warns_first(da
     assert "main-game" not in edit.ask              # it comes from the game data
     with pytest.raises(EditError, match="leaves those out of an expedition"):
         rewards.learn(root, [rows["tech", "LAUNCHER"]], data)
+    # ticked through the strongest warning, a milestone item is learned
+    edit = rewards.learn(root, [rows["tech", "LAUNCHER"]], data, milestones_ok=True)
+    assert "^LAUNCHER" in api.items(_away(root, edit), "KnownTech")
 
 
 def test_words_learned_into_an_expedition_leave_its_word_counts(data):  # noqa: F811
@@ -271,7 +277,8 @@ def test_learn_all_on_the_unlocks_page_warns_and_learns_into_the_expedition(
             page.kinds.selection_set("tech")
             page.update()
             names = [page.tree.set(i, "name") for i in page.tree.get_children()]
-            assert "Tree Thing" in names and "Launch Thruster" not in names
+            # listed, marked; Learn all leaves it to be chosen on its own
+            assert "Tree Thing" in names and "Launch Thruster (expedition milestone)" in names
             page.learn_all_btn.invoke()
             assert pump(window, lambda: window.held.changes and not window._loading)
             assert window.held.changes[-1].learns[1] == ("TREE_T",)
@@ -360,3 +367,55 @@ def test_the_unlocks_page_s_warning_names_no_main_game():
     text = knowledge.expedition_warning(["tech", "words"], from_main=False)
     assert "main-game" not in text and "copied" not in text
     assert "skips its tech progression" in text and "every word learned here" in text
+
+
+def test_a_milestone_item_is_learned_only_through_the_strongest_warning(tmp_path, monkeypatch):
+    """GGF 2026-12-25: bright red, large, and only after 'I understand it may destroy the
+    expedition context' is ticked; cancelled, nothing is held."""
+    from nms_savecraft import config
+    from nms_savecraft.gui import actions, messagebox, milestonewarn
+    from .test_gui import open_app, pump
+    live = tmp_path / "st_76561198000000001"
+    testing.write_steam_save(live, 1, _away_raw(), name="First", saved_at=1_790_000_000)
+    testing.write_account(live, {"UserSettingsData": {"UnlockedSeasonRewards": []}})
+    api.create_vault(tmp_path / "vault")
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    said = []
+    with testing.game_closed():
+        window = open_app(settings=config.Settings(game_data=str(unlocks.data_root(
+            tmp_path / "nmsdata"))), folders=[live], cache_dir=tmp_path / "cache",
+            history=False, watch=False, vault_root=tmp_path / "vault")
+        window.withdraw()
+        try:
+            assert pump(window, lambda: window.snapshot is not None)
+            page = window.show("rewards")
+            page.update()
+            row = next(r for r in page.found if r.id == "LAUNCHER")
+            place = page._chosen()
+            monkeypatch.setattr(milestonewarn, "asked",
+                                lambda app, names: said.append(names) or False)
+            assert actions.learn_unlocks(window, place, [row]) is None     # cancelled
+            assert said == [["Launch Thruster"]] and not window.held.changes
+            monkeypatch.setattr(milestonewarn, "asked", lambda app, names: True)
+            assert actions.learn_unlocks(window, place, [row]) is not None
+            assert window.held.changes[-1].learns[1] == ("LAUNCHER",)
+            assert pump(window, lambda: not window._loading)
+        finally:
+            close(window)
+
+
+def test_the_warning_lets_go_only_once_ticked(app):  # noqa: F811
+    from nms_savecraft.gui import milestonewarn
+    seen = {}
+
+    def look():
+        win = next(w for w in app.winfo_children() if hasattr(w, "parts")
+                   and "tick" in w.parts)
+        go = win.parts["go"]
+        seen["before"] = go.instate(["disabled"])
+        win.parts["tick"].invoke()
+        seen["after"] = go.instate(["disabled"])
+        go.invoke()
+    app.after(100, look)
+    assert milestonewarn.window(app, ["Launch Thruster"]) is True
+    assert seen == {"before": True, "after": False}

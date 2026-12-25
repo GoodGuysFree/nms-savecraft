@@ -69,3 +69,33 @@ def test_the_glyphs_tablets_are_bundled_too(tmp_path):
     _bundler().bundle(source, tmp_path / "kit")
     kept = sorted(p.stem for p in (tmp_path / "kit" / "icons" / "128").glob("*.png"))
     assert kept == ["plain0", "tablet0"]
+
+
+def test_the_kit_says_which_missions_an_older_version_numbers_alike(tmp_path):
+    """P25: the older sets' tables stay out of the kit, so the bundler writes beside the newest
+    set which of its missions each older MissionVersion numbers alike."""
+    source = _export(tmp_path / "export", {"100": [4235], "200": [4236]})
+    stages = [{"type": "GcMissionSequenceWait", "debug": "a"}]
+    tables = {"100": {"SAME": {"stages": stages, "finished": 1},
+                      "MOVED": {"stages": stages, "finished": 1}},
+              "200": {"SAME": {"stages": stages, "finished": 1},
+                      "MOVED": {"stages": stages * 2, "finished": 2}}}
+    for build, version in (("100", 41), ("200", 42)):
+        shard = f"tables/missions/{build}.json"
+        (source / shard).parent.mkdir(parents=True, exist_ok=True)
+        (source / shard).write_text(json.dumps({"format": 1, "table": "missions",
+                                                "records": tables[build]}), encoding="utf-8")
+        path = source / "sets" / build / "set.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["game"]["mission_version"] = version
+        info["tables"]["missions"] = {"key": "id", "shards": [shard], "count": 2}
+        path.write_text(json.dumps(info), encoding="utf-8")
+    out = tmp_path / "kit"
+    report = _bundler().bundle(source, out)
+    held = json.loads((out / "sets" / "200" / "missions_alike.json").read_text(encoding="utf-8"))
+    assert held == {"41": ["SAME"]} and report["missions_alike"] == {"41": 1}
+    assert not (out / "tables" / "missions" / "100.json").exists()
+    from nms_savecraft import gamedata
+    data = gamedata.GameData(out, "200")
+    assert data.missions_alike(41) == {"SAME"}
+    assert gamedata.GameData(source, "200").missions_alike(41) == {"SAME"}   # worked out

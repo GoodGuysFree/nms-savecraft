@@ -105,7 +105,7 @@ save folder first (its README.txt says where Proton keeps it and how), then run
 your save folder first (its README.txt says how), then open `NMSSavecraft.app` in the
 `NMSSavecraft-0.1.0` folder. It has no Apple signature, so the first time run
 `xattr -dr com.apple.quarantine NMSSavecraft-0.1.0` in Terminal, in the folder above it (up to
-macOS 14, right-clicking the app and choosing **Open** may do). macOS: waiting for confirmation - if you use it, please report. SHA-256:
+macOS 14, right-clicking the app and choosing **Open** may do). SHA-256:
 `<macos sha256>`.
 
 ## Bundled core

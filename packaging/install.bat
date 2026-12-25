@@ -13,6 +13,10 @@ rem  in the game's folders and the backups in the vault: none of them is in the
 rem  program folder, so installing over an older version replaces only the program.
 rem ---------------------------------------------------------------------------
 
+rem  Windows tools by their full paths: a bare name is looked for in this folder
+rem  first, where a copied file of that name would run instead (report 0.1.3.t1 F8).
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "XCOPY=%SystemRoot%\System32\xcopy.exe"
 set "EXE=NMSSavecraft.exe"
 set "CONSOLE=NMSSavecraft-console.exe"
 set "APPSRC=%~dp0"
@@ -68,7 +72,7 @@ for %%F in ("%EXE%" "%CONSOLE%") do (
 if exist "%INSTALL_DIR%\_runtime" rmdir /s /q "%INSTALL_DIR%\_runtime"
 if exist "%INSTALL_DIR%\_runtime" goto busy
 
-xcopy "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q >nul
+"%XCOPY%" "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q >nul
 if errorlevel 1 goto copyfailed
 if not exist "%TARGET%" goto copyfailed
 if not exist "%INSTALL_DIR%\_runtime\app" goto copyfailed
@@ -142,7 +146,7 @@ exit /b 1
 rem ---------------------------------------------------------------------------
 :running
 rem  errorlevel 0 when a Savecraft launcher is running from the install folder.
-powershell -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $p = Get-Process -Name 'NMSSavecraft', 'NMSSavecraft-console' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }; if ($p) { exit 0 } else { exit 1 }"
+"%PS%" -NoProfile -Command "$d = $env:INSTALL_DIR + '\'; $p = Get-Process -Name 'NMSSavecraft', 'NMSSavecraft-console' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }; if ($p) { exit 0 } else { exit 1 }"
 exit /b %errorlevel%
 
 :mklink
@@ -151,5 +155,5 @@ rem  Windows is asked where that is, because it moves: OneDrive and folder
 rem  redirection take the Desktop away from %USERPROFILE%\Desktop. Paths are passed
 rem  in environment variables so spaces and quotes never break the command line.
 set "LNK_FOLDER=%~1"
-powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; $d = [Environment]::GetFolderPath($env:LNK_FOLDER, 'Create'); if (-not $d) { exit 1 }; $w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut((Join-Path $d $env:LNK_NAME)); $s.TargetPath = $env:TARGET; $s.WorkingDirectory = $env:INSTALL_DIR; $s.IconLocation = $(if (Test-Path $env:ICON) { $env:ICON + ',0' } else { $env:TARGET + ',0' }); $s.Description = 'NMS Savecraft'; $s.Save()"
+"%PS%" -NoProfile -Command "$ErrorActionPreference = 'Stop'; $d = [Environment]::GetFolderPath($env:LNK_FOLDER, 'Create'); if (-not $d) { exit 1 }; $w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut((Join-Path $d $env:LNK_NAME)); $s.TargetPath = $env:TARGET; $s.WorkingDirectory = $env:INSTALL_DIR; $s.IconLocation = $(if (Test-Path $env:ICON) { $env:ICON + ',0' } else { $env:TARGET + ',0' }); $s.Description = 'NMS Savecraft'; $s.Save()"
 exit /b %errorlevel%

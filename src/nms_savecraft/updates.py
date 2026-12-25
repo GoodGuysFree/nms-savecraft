@@ -214,6 +214,20 @@ def _get_json(url: str, timeout: int):
         raise UpdateCheckError(f"unexpected response from GitHub: {exc}") from exc
 
 
+#: Where a release's page may be: Savecraft's own releases on GitHub (report 0.1.3.t1 F7).
+_PAGE_PREFIX = "https://github.com/GoodGuysFree/nms-savecraft/releases/"
+
+
+def release_page(url: object) -> str:
+    """The page to open for a release: GitHub's own ``html_url`` when it is a page of
+    Savecraft's releases on github.com over https, else the fixed releases page; a browser is
+    never sent anywhere else by what an answer says."""
+    if isinstance(url, str) and url.startswith(_PAGE_PREFIX) and not any(
+            c in url for c in ' \t\r\n"<>\\'):
+        return url
+    return RELEASES_PAGE
+
+
 def fetch_latest(url: str = API_LATEST, timeout: int = TIMEOUT_SECONDS) -> Release:
     """Ask GitHub for the latest release. Raises :class:`UpdateCheckError` on any failure."""
     payload = _get_json(url, timeout)
@@ -230,7 +244,7 @@ def fetch_latest(url: str = API_LATEST, timeout: int = TIMEOUT_SECONDS) -> Relea
         asset_url, asset_name, asset_size, asset_sha256 = _pick_asset(payload)
         return Release(
             version=tag.lstrip("vV"),
-            page_url=str(payload.get("html_url") or RELEASES_PAGE),
+            page_url=release_page(payload.get("html_url")),
             name=str(payload.get("name") or ""),
             asset_url=asset_url,
             asset_name=asset_name,
@@ -856,6 +870,7 @@ def prepare(
     app_dir = _from_kits(release, install_dir, work, progress)
     if app_dir is None:
         zip_path = download(release.asset_url, work / "release.zip", progress=progress)
+        _check_digest(zip_path, release)
         app_dir = unpack(zip_path, work / "unpacked")
 
     found = staged_version(app_dir)
@@ -879,6 +894,16 @@ def prepare(
     )
 
 
+def _check_digest(path: Path, release: Release) -> None:
+    """Refuse a download whose SHA-256 is not the one GitHub publishes for the asset (report
+    0.1.3.t1 F3: on Windows only the launcher's signature was checked, not the whole zip)."""
+    with path.open("rb") as fh:
+        digest = hashlib.file_digest(fh, "sha256").hexdigest()
+    if not release.asset_sha256 or digest != release.asset_sha256:
+        raise UpdateInstallError("the download is not the file GitHub has. Nothing was "
+                                 "installed.")
+
+
 def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdate:
     """``prepare`` on Linux: in the install folder's ``.update`` (posixswap.py)."""
     from . import posixswap
@@ -891,12 +916,7 @@ def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdat
         app_dir = _from_kits(release, install_dir, work, progress)
         if app_dir is None:
             path = download(release.asset_url, work / "release.tar.gz", progress=progress)
-            with path.open("rb") as fh:
-                digest = hashlib.file_digest(fh, "sha256").hexdigest()
-            # nothing in the kit is signed: GitHub's own SHA-256 is what it is checked against
-            if digest != release.asset_sha256:
-                raise UpdateInstallError("the download is not the file GitHub has. Nothing was "
-                                         "installed.")
+            _check_digest(path, release)
             app_dir = unpack_tar(path, work / "unpacked")
             path.unlink()
         found = staged_version(app_dir)

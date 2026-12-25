@@ -7,11 +7,13 @@ index into the stage list the table's record gives: the game's own stages first,
 table's, depth-first), F finished, 2147483647 finished and kept as an id only. The game
 re-checks nothing on load; the saved stage begins again.
 
-What Savecraft does, and only in a context whose ``MissionVersion`` is the game data's (41
-for 7.14 to 7.15.1; 42 for 7.16, whose lists are 41's too: ALIKE) (older numbering
-is translated by the game on load: load and save it in 7.14 first), never for an
-expedition's milestones, community missions or missions that unlock things for the account,
-nor for the few whose stage numbers the game data withholds:
+What Savecraft does, and only to a mission the context numbers as the game data does: its
+``MissionVersion`` is the game data's (41 for 7.14 to 7.15.1; 42 for 7.16), or an older one
+whose stage list for that mission the update left alike (patch day: only the missions that
+changed are refused, :func:`numbers_alike`; a save of a newer game is left alone until
+Savecraft has its data), never for an expedition's milestones, community missions or missions
+that unlock things for the account, nor for the few whose stage numbers the game data
+withholds:
 
 - **back** to stage k: every stage from there runs again, rewards too (the save keeps no
   record of what was given);
@@ -36,13 +38,9 @@ from .edits import Edit, EditError
 from . import gamedata
 from .gamedata import GameData
 
-#: The MissionVersion 7.14 to 7.15.1 write; the game data says its own (7.16: 42) and only a
-#: context of that version is changed (GameData.mission_version).
+#: The MissionVersion 7.14 to 7.15.1 write; the game data says its own (7.16: 42,
+#: GameData.mission_version), and which missions an older one numbers alike (numbers_alike).
 VERSION = 41
-#: The older MissionVersion a set's missions also number alike, by the set's version: 7.16's
-#: stage lists are 7.15.1's but for one mission the game data withholds, so a 7.15 save's
-#: missions are changed with 7.16 data, in the save's own numbering.
-ALIKE = {42: frozenset({41})}
 KEPT = 0x7FFFFFFF               # finished, kept in the completed list
 CONTEXTS = (("BaseContext", "main game"), ("ExpeditionContext", "expedition"))
 
@@ -169,14 +167,30 @@ def numbered(record: dict | None, what: str, seed: object) -> str | None:
     return text_id.replace("%d", str(rng.below(count) + 1))
 
 
+def numbers_alike(data, version: object, mid: str) -> bool:
+    """Whether a context of MissionVersion ``version`` numbers mission ``mid``'s stages as
+    ``data`` does: its own version, or an older one the game update left that mission alike in
+    (GameData.missions_alike); never a newer game's."""
+    own = getattr(data, "mission_version", VERSION) if data is not None else VERSION
+    if version == own:
+        return True
+    alike = getattr(data, "missions_alike", None)
+    return callable(alike) and mid in alike(version)
+
+
 def why_not(root: dict, m: Mission) -> str:
     """Why ``m`` is not changed, or "" when it may be."""
     psd = _psd(root, m.context) or {}
-    version = m.data.mission_version if m.data is not None else VERSION
-    if api.get(psd, "MissionVersion") not in {version, *ALIKE.get(version, ())}:
-        return ("this save's game numbers its missions otherwise than Savecraft's game data "
-                "does, so Savecraft leaves them alone (a save of an older game: load it and "
-                "save once in the game, then try again)")
+    version = api.get(psd, "MissionVersion")
+    if not numbers_alike(m.data, version, m.id):
+        own = m.data.mission_version if m.data is not None else VERSION
+        if isinstance(version, int) and not isinstance(version, bool) and version > own:
+            return ("this save is from a newer game than Savecraft's game data, which may "
+                    "number this mission's steps otherwise, so Savecraft leaves it alone "
+                    "(a newer Savecraft will know it)")
+        return ("this save's game numbers this mission's steps otherwise than Savecraft's "
+                "game data does (a game update changed it), so Savecraft leaves it alone "
+                "(load the save and save once in the game, then try again)")
     r = m.record
     if r is None:
         return "the game data does not know this mission"
@@ -355,6 +369,9 @@ def step_to(root: dict, m: Mission, k: int, force: bool = False) -> Edit:
         if refused:
             ask = (f"It skips a step that sets a marker a later step waits for, so the "
                    f"mission may wait at a marker that is never there. {ask}").strip()
+    linked = _link_warning(root, m, k)
+    if linked:
+        ask = (f"{linked} {ask}" if k < m.progress else f"{ask} {linked}").strip()
     group = _group_at(m, k)
     if group is not None:                    # the game tests it on its first update (2.2)
         ask = (ask + f" Stage {k} sits in a part of the mission the game skips when its "
@@ -422,6 +439,10 @@ def restart(root: dict, m: Mission) -> Edit:
         what = f"restart {name}"
         ask = (f"{name[0].upper() + name[1:]} starts again from its first stage when its "
                f"conditions hold, and gives what its stages give again.")
+        again = restarted_links(root, m, 0, min(m.progress, len(m.stages)) - 1)
+        if again:
+            ask = (f"Careful: when its steps run again, finished missions start again from "
+                   f"their beginning: {again}. " + ask)
     more = caution(m)
     return Edit(what, tuple(changes), " ".join(x for x in (ask, note, more) if x))
 
@@ -597,6 +618,7 @@ class Step:
     state: str                  # "done", "now" or "to do"
     gives: str                  # what its stages give, in words ("" when nothing)
     shown: bool                 # whether the log shows it (an objective of its own)
+    links: str = ""             # what its stages do to other missions ("starts X")
 
 
 def steps(m: Mission, root: dict | None = None, every: bool = False) -> list[Step]:
@@ -632,8 +654,171 @@ def steps(m: Mission, root: dict | None = None, every: bool = False) -> list[Ste
                 if said and said not in kinds:
                     kinds.append(said)
         state = "done" if last < m.progress else "now" if here else "to do"
-        out.append(Step(first, last, words, state, ", ".join(kinds), shown))
+        said = []
+        for k in range(first, last + 1):
+            for line in link_words(m, k, root):
+                if line not in said:
+                    said.append(line)
+        out.append(Step(first, last, words, state, ", ".join(kinds), shown, "; ".join(said)))
     return out
+
+# --- what a stage does to other missions (nmsdata 1.38.0 stages[].links; response 109) -----
+
+#: The link kinds shown and warned about: a start, a finish, a cancel, a message another
+#: mission waits for. "set_current" (which mission the log tracks) changes nothing kept.
+LINK_KINDS = ("start", "complete", "cancel", "message")
+
+
+def _links(m: Mission, k: int) -> list[dict]:
+    s = m.stages[k] if 0 <= k < len(m.stages) else {}
+    return [x for x in s.get("links") or [] if isinstance(x, dict)
+            and x.get("kind") in LINK_KINDS]
+
+
+def _targets(link: dict) -> list[str]:
+    many = link.get("targets")
+    if isinstance(many, list):
+        return [t for t in many if isinstance(t, str) and t]
+    one = link.get("target")
+    return [one] if isinstance(one, str) and one else []
+
+
+def _random(link: dict) -> bool:
+    """A start the game picks at random from a reward list (one of several: response 109 Q4,
+    the links nmsdata marks ``pick``)."""
+    return isinstance(link.get("pick"), dict)
+
+
+def mission_name(m: Mission, mid: str, root: dict | None = None) -> str:
+    """Mission ``mid`` as the log names it, for a link of ``m``: its title (picked from the
+    seed of the save's entry for it, else of ``m``); "" for one the log does not show."""
+    record = (m.table or {}).get(mid)
+    if not isinstance(record, dict) or m.data is None:
+        return ""
+    seed = m.seed
+    psd = _psd(root, m.context) if root is not None else None
+    for e in api.items(psd or {}, "MissionProgress"):
+        if _id(api.get(e, "Mission")) == mid:
+            seed = api.get(e, "Seed")
+            break
+    other = Mission(m.context, -1, mid, seed, -1, record, mid, m.table, m.data)
+    return _text(other, numbered(record, "title", seed), root)
+
+
+def _named(m: Mission, mids, root: dict | None, last: str = "and") -> str:
+    """Missions by their log names, those the log does not show counted: "A, B and 2 hidden
+    missions"; "" when there are none."""
+    names, hidden = [], 0
+    for mid in dict.fromkeys(mids):
+        name = mission_name(m, mid, root)
+        if not name:
+            hidden += 1
+        elif name not in names:
+            names.append(name)
+    if hidden:
+        names.append("a hidden mission" if hidden == 1 else f"{hidden} hidden missions")
+    if len(names) > 1:
+        return ", ".join(names[:-1]) + f" {last} " + names[-1]
+    return names[0] if names else ""
+
+
+def _listeners(m: Mission, message: str) -> list[str]:
+    """The other missions that wait for ``message`` (rules.mission_messages)."""
+    rules = m.data.table("rules.mission_messages") if m.data is not None else {}
+    out = []
+    for x in (rules.get(message) or {}).get("listeners") or []:
+        mid = x.get("mission") if isinstance(x, dict) else None
+        if isinstance(mid, str) and mid and mid != m.id and mid not in out:
+            out.append(mid)
+    return out
+
+
+def link_words(m: Mission, k: int, root: dict | None = None) -> list[str]:
+    """What stage ``k`` of ``m`` does to the missions the log shows, one line each: "starts
+    Learn warp drive", "starts one of: A, B", "finishes X", "cancels X", "lets X go on".
+    Missions the log does not show are left out here (the warnings count them)."""
+    found: dict[str, list] = {"start": [], "pick": [], "complete": [], "cancel": [],
+                              "message": []}
+    for link in _links(m, k):
+        kind = link["kind"]
+        mids = _listeners(m, link.get("target")) if kind == "message" else \
+            [t for t in _targets(link) if t != m.id]
+        if kind == "start" and _random(link):
+            kind = "pick"
+        found[kind] += [t for t in mids if mission_name(m, t, root)]
+    out = []
+    for kind, head, tail in (("start", "starts ", ""), ("pick", "starts one of: ", ""),
+                             ("complete", "finishes ", ""), ("cancel", "cancels ", ""),
+                             ("message", "lets ", " go on")):
+        said = _named(m, found[kind], root, "or" if kind == "pick" else "and")
+        if said:
+            if kind == "pick" and len({mission_name(m, t, root) for t in found[kind]}) == 1:
+                head = "starts "               # the picks all have one name
+            out.append(head + said + tail)
+    return out
+
+
+def _state_of(root: dict, m: Mission, mid: str) -> str:
+    """Mission ``mid``'s state in ``m``'s game: "done", "running", "off" or "never"."""
+    return _states(_psd(root, m.context) or {}, m.table or {}).get(mid, "never")
+
+
+def skipped_links(root: dict, m: Mission, k: int) -> list[str]:
+    """What is lost when ``m`` moves on from where it is to stage ``k``: the skipped stages'
+    starts of missions never started, finishes and cancels of running ones, and messages a
+    running mission waits for (a skipped stage never runs: response 109 Q5)."""
+    lost: dict[str, list] = {"start": [], "pick": [], "complete": [], "cancel": [],
+                             "message": []}
+    for i in range(m.progress, min(k, len(m.stages))):
+        for link in _links(m, i):
+            kind = link["kind"]
+            if kind == "message":
+                lost["message"] += [t for t in _listeners(m, link.get("target"))
+                                    if _state_of(root, m, t) == "running"]
+                continue
+            want = {"start": "never", "complete": "running", "cancel": "running"}[kind]
+            if kind == "start" and _random(link):
+                kind = "pick"
+            lost[kind] += [t for t in _targets(link)
+                           if t != m.id and _state_of(root, m, t) == want]
+    out = []
+    for kind, tail in (("start", "will not start"), ("pick", "may not start"),
+                       ("complete", "will not be finished"),
+                       ("cancel", "will not be cancelled"),
+                       ("message", "will not be told to go on")):
+        said = _named(m, lost[kind], root, "or" if kind == "pick" else "and")
+        if said:
+            out.append(f"{said}: {tail}")
+    return out
+
+
+def restarted_links(root: dict, m: Mission, first: int, last: int) -> str:
+    """The finished missions that start again from their beginning when stages ``first`` to
+    ``last`` of ``m`` run again ("" when none): a reward's start, or a start stage that
+    restarts, of a mission that is not running resets it, even a finished one (response 109
+    Q5)."""
+    again = []
+    for i in range(max(first, 0), min(last, len(m.stages) - 1) + 1):
+        for link in _links(m, i):
+            if link["kind"] != "start" or not (link.get("reward") or link.get("restart")):
+                continue
+            again += [t for t in _targets(link)
+                      if t != m.id and _state_of(root, m, t) == "done"]
+    return _named(m, again, root)
+
+
+def _link_warning(root: dict, m: Mission, k: int) -> str:
+    """The warning for moving ``m`` to stage ``k`` (back: what restarts; on: what is lost)."""
+    if k < m.progress:
+        again = restarted_links(root, m, k, m.progress - 1)
+        if again:
+            return (f"Careful: when these steps run again, finished missions start again "
+                    f"from their beginning: {again}.")
+        return ""
+    lost = skipped_links(root, m, k)
+    if lost:
+        return "Other missions: " + "; ".join(lost) + ". The game does not do it later."
+    return ""
 
 
 def move_target(m: Mission, step: Step) -> int | None:

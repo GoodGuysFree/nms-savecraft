@@ -358,7 +358,7 @@ class StoragePage(ttk.Frame):
     def _picture(self, row: Row, into: tk.Misc) -> None:
         """What is parked as the Assets page shows it, an egg or a stack by its icon; nothing,
         and no room kept, when the game data has no picture of it."""
-        from .pages_assets import INACCURATE, fitted
+        from .pages_assets import INACCURATE, INACCURATE_WHY, fitted
         snap = self.snap if self.snap is not None else getattr(self.app, "snapshot", None)
         data = getattr(snap, "data", None)
         try:
@@ -381,8 +381,10 @@ class StoragePage(ttk.Frame):
         label.picture = image               # kept with the label, or Tk lets it go
         label.pack(anchor="center", pady=(0, 8))
         if png and row.kind in INACCURATE:
-            ttk.Label(into, text="May be inaccurate", style="Card.TLabel",
-                      foreground=self.app.p["danger"]).pack(anchor="center", pady=(0, 8))
+            note = ttk.Label(into, text="May be inaccurate", style="Card.TLabel",
+                             foreground=self.app.p["danger"])
+            note.pack(anchor="center", pady=(0, 8))
+            itemactions.tip(note, INACCURATE_WHY)
 
     def _show_card(self) -> None:
         into = self.card

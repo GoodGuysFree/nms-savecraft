@@ -139,15 +139,14 @@ def finished_missions(root: dict, context: str, data) -> frozenset:
     """The ids of the missions finished in ``root``'s ``context``: kept as
     finished, or at their finished stage where the context numbers its missions as the game
     data does (a withheld one never counts)."""
-    from .missions import ALIKE
+    from .missions import numbers_alike
     try:
         node = _node(root, psd_path(root, context))
         table = data.table("missions")
-        version = data.mission_version
     except (EditError, OSError, ValueError, AttributeError):
         return frozenset()
     table = table if isinstance(table, dict) else {}
-    alike = api.get(node, "MissionVersion") in {version, *ALIKE.get(version, ())}
+    numbered = api.get(node, "MissionVersion")
     out = set()
     for e in api.items(node, "MissionProgress"):
         progress, mid = api.get(e, "Progress"), api.get(e, "Mission")
@@ -158,7 +157,8 @@ def finished_missions(root: dict, context: str, data) -> frozenset:
             out.add(mid)
             continue
         record = table.get(mid)
-        if not alike or not isinstance(record, dict) or record.get("stage_numbers") == "withheld":
+        if not isinstance(record, dict) or record.get("stage_numbers") == "withheld" \
+                or not numbers_alike(data, numbered, mid):
             continue
         end = record.get("finished")
         if isinstance(end, int) and not isinstance(end, bool) and progress >= end:
@@ -224,6 +224,24 @@ def _ids(psd: object, name: str) -> list[str]:
 
 #: What a season drops from what its expedition knows on every load.
 SEASON_DROPS = ("ForgottenTech", "ForgottenProducts", "NeverLearnableTech")
+
+
+def season_milestone_ids(root: dict) -> frozenset[str]:
+    """The ids (without ``^``) the running season's milestones name (a milestone's "learn it"
+    step waits for them): the Unlocks page lists them, marked, and learns them only after its
+    strongest warning (GGF 2026-12-25)."""
+    season = api.get(root, "CommonStateData", "SeasonData")
+    found = [api.get(m, "IdToUseInMissionData") for stage in api.items(season, "Stages")
+             for m in api.items(stage, "Milestones") if isinstance(m, dict)]
+    return frozenset(i.strip("^ ") for i in found if isinstance(i, str) and i.strip("^ "))
+
+
+def season_drop_ids(root: dict) -> frozenset[str]:
+    """The ids (without ``^``) the running season drops on every load: never offered, as the
+    game takes them away again."""
+    season = api.get(root, "CommonStateData", "SeasonData")
+    found = [i for name in SEASON_DROPS for i in api.items(season, name)]
+    return frozenset(i.strip("^ ") for i in found if isinstance(i, str) and i.strip("^ "))
 
 
 def season_ids(root: dict) -> frozenset[str]:

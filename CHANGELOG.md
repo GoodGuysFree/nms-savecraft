@@ -3,6 +3,53 @@
 What changed in each release of NMS Savecraft, the newest first. Savecraft shows the same on
 its Changelog page, and the first time a new version starts it shows what's new.
 
+## 0.1.5 - 2026-12-25
+
+- Unlocks: an expedition's milestone items can be learned.
+  - On a save playing an expedition, the Unlocks page now lists what the expedition's
+    milestones ask you to learn, in red, instead of hiding it. Learn all leaves those out;
+    learning one you select shows a red warning that it can wreck the expedition, and goes
+    ahead only after you tick "I understand it may destroy the expedition context".
+- Commands on many things at once are faster.
+  - Copying, moving, parking, pasting or deleting several assets, and learning from or
+    copying into several saves, now check each save once before they start and refresh the
+    window once when they end, instead of after every single change.
+  - The Assets list, the Problems page, the egg check and edits of several slots each read
+    what they need from a save once, not once per row or slot.
+- macOS: no more freezes, and no look into other apps.
+  - Savecraft no longer looks through other apps' folders on a Mac for an App Store copy of
+    the game. That look made macOS warn that python3.12 tried to reach other apps' data, and
+    froze the window for about a second every few seconds. The save folders are also looked
+    up once a minute instead of every 4 seconds, on every system.
+  - A tester has installed and run the macOS kit on an Apple-silicon Mac, so its readme no
+    longer asks for a first report. Savecraft bundles NMS Save Vault core 0.7.4.1.
+- Fix a mission says what a step does to other missions.
+  - A mission's steps now show which missions the log names that each step starts, finishes,
+    cancels or lets go on, from the game's data.
+  - Moving a mission on past such a step says what is lost: a mission that will not start, or
+    will not be finished. Moving it back, or Restart it, warns first when a finished mission
+    would start again from its beginning, as the game does when that step runs again.
+- A game update no longer locks every mission.
+  - When an update renumbers missions, Fix a mission now refuses only the missions whose steps
+    the update changed, in a save not yet saved in the new game; every other mission can still
+    be fixed. A save from a game newer than Savecraft's own data still waits for a newer
+    Savecraft, and says so.
+- A backup progress bar, and fixes from a tester's report.
+  - Back up my saves on the welcome now shows a progress bar, files done of all, and nothing
+    else can be started until the backup is made.
+  - A save's game version is worded the same on the Saves page and in the lists to pick a
+    save from (an old save read "before 7.03" on one and "before 7.00" on the other).
+  - A damaged or hand-made save or file can no longer stop Savecraft: odd digits in an item's
+    id, values nested far too deep, and a corvette of absurdly many or far-flung parts.
+  - The release page opened from the update bar is always Savecraft's own. On Linux and
+    macOS, Savecraft's own folder and stored files are readable by you only.
+  - A picture Savecraft draws itself (corvettes, companions, frigates, pilots) now says why
+    it "may be inaccurate" when you point at it. The Credits page thanks Mac tester CamC27.
+- The Windows updater checks the whole download.
+  - When Savecraft downloads a whole new version on Windows, it now checks the file against
+    the SHA-256 GitHub publishes for it before installing, as on Linux; a download that does
+    not match is not installed.
+
 ## 0.1.4 - 2026-12-23
 
 - Fix a mission shows missions as the game's log does.

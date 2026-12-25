@@ -306,6 +306,26 @@ def own_file(name: str) -> bool:
         len(suffix) == 4 and suffix.startswith(".sc") and suffix[3].isalpha())
 
 
+#: How deep a file's values may nest (report 0.1.3.t1 F5): a save's are about 15 deep; a file
+#: nested far deeper is refused before any of the walks below meets Python's recursion limit.
+MAX_DEPTH = 100
+
+
+def _parsed(raw: bytes) -> object:
+    """``raw`` read as JSON; ValueError when it is not, or nests deeper than MAX_DEPTH."""
+    doc = json.loads(raw.decode("utf-8"), parse_constant=_refuse)
+    stack = [(doc, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > MAX_DEPTH:
+            raise ValueError("nested too deep")
+        if isinstance(node, dict):
+            stack.extend((v, depth + 1) for v in node.values() if isinstance(v, (dict, list)))
+        elif isinstance(node, list):
+            stack.extend((v, depth + 1) for v in node if isinstance(v, (dict, list)))
+    return doc
+
+
 def _refuse(constant: str):
     raise ValueError(f"not JSON: {constant}")
 
@@ -370,7 +390,7 @@ def read_shared(data: bytes) -> Shared:
     if len(data) > MAX_BYTES:
         raise EditError("That file is too large to be an asset file.")
     try:
-        doc = json.loads(data.decode("utf-8"), parse_constant=_refuse)
+        doc = _parsed(data)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise EditError("That is not an asset file Savecraft made.") from None
     if not isinstance(doc, dict) or doc.get("format") != FORMAT:
@@ -1185,7 +1205,7 @@ def read_outfit(data: bytes) -> SharedOutfit:
     if len(data) > MAX_BYTES:
         raise EditError("That file is too large to be an outfit file.")
     try:
-        doc = json.loads(data.decode("utf-8"), parse_constant=_refuse)
+        doc = _parsed(data)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise EditError("That is not an outfit file Savecraft made.") from None
     if not isinstance(doc, dict) or doc.get("format") != FORMAT:
@@ -1414,7 +1434,7 @@ def read_foreign(data: bytes, file_name: str) -> Foreign:
     if zipped:
         raise EditError("That file is a ZIP archive, not a NomNom or goatfungus file.")
     try:
-        doc = json.loads(data.decode("utf-8"), parse_constant=_refuse)
+        doc = _parsed(data)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise EditError("That file cannot be read (it is not JSON).") from None
     if not isinstance(doc, dict):
@@ -1483,7 +1503,7 @@ def _read_nmsship(data: bytes) -> Foreign:
             for name in ("so.json", "ccd.json", "objects.json"):
                 if name in infos:
                     raw = _member(archive, infos[name])
-                    parts[name] = json.loads(raw.decode("utf-8"), parse_constant=_refuse)
+                    parts[name] = _parsed(raw)
     except EditError:
         raise
     except (zipfile.BadZipFile, zipfile.LargeZipFile, UnicodeDecodeError, ValueError,

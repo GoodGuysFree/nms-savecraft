@@ -97,11 +97,12 @@ def test_fetch_latest_reads_the_tag_and_page(monkeypatch):
     monkeypatch.setattr(
         updates.urllib.request,
         "urlopen",
-        _fake_urlopen({"tag_name": "v0.0.9", "html_url": "https://example/rel/9", "name": "v0.0.9"}),
+        _fake_urlopen({"tag_name": "v0.0.9", "html_url": updates._PAGE_PREFIX + "tag/v0.0.9",
+                        "name": "v0.0.9"}),
     )
     release = updates.fetch_latest()
     assert release.version == "0.0.9"  # the v is stripped
-    assert release.page_url == "https://example/rel/9"
+    assert release.page_url == updates._PAGE_PREFIX + "tag/v0.0.9"
 
 
 def test_fetch_latest_sends_a_user_agent(monkeypatch):
@@ -251,3 +252,11 @@ def test_notes_that_cannot_be_reached_are_an_error(monkeypatch):
     monkeypatch.setattr(updates.urllib.request, "urlopen", urlopen)
     with pytest.raises(updates.UpdateCheckError):
         updates.fetch_notes(current="0.1.0", offered="0.2.0")
+
+
+@pytest.mark.parametrize("url", ["https://example/rel/9", "http://github.com/GoodGuysFree/nms-savecraft/releases/x",
+                                 "https://github.com/someone/else/releases/x", None, 7,
+                                 "https://github.com/GoodGuysFree/nms-savecraft/releases/x\" onclick"])
+def test_a_page_not_of_savecrafts_releases_is_never_opened(url):
+    """Report 0.1.3.t1 F7: the browser opens Savecraft's own releases page instead."""
+    assert updates.release_page(url) == updates.RELEASES_PAGE

@@ -173,7 +173,7 @@ def holds_egg(node: object) -> bool:
     ``Eggs[n-1]`` of its own save, so it never travels to another one."""
     if isinstance(node, dict):
         item = api.get(node, "Id")
-        if isinstance(item, str) and item.startswith("^EGG") and item[4:].isdigit():
+        if isinstance(item, str) and item.startswith("^EGG") and item[4:].isascii() and item[4:].isdigit():
             return True
         return any(holds_egg(v) for v in node.values())
     if isinstance(node, list):

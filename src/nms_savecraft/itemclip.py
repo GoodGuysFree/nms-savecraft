@@ -506,7 +506,7 @@ def move_across(root: dict, ref: ie.SlotRef, where: tuple, x: int, y: int,
     dst = ie.inventory(root, where)
     node = ie._node(root, ie._where_slot(src, slot))
     stack = Stack(_copy.deepcopy(node), slot.item, slot.kind, slot.amount, slot.max_amount, 0, 0)
-    pair = ie.owner_pair(dst, api.inventories_of(root))
+    pair = ie.owner_pair(dst, ie.inventories(root))
     kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
     tech = _technology(dst, stack, data, x, y, pair, kind)
     if tech is None:
@@ -529,6 +529,7 @@ def move_across(root: dict, ref: ie.SlotRef, where: tuple, x: int, y: int,
          api.Insert(tuple(dst.where) + ("Slots",), len(dst.slots), api.dumps(new))), ask))
 
 
+@ie.walks_once
 def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, x: int, y: int,
                      data: GameData | None) -> Edit:
     """Several technologies, or archived packages, of one inventory dragged together onto another
@@ -545,7 +546,7 @@ def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, 
     if not isinstance(slots, list):
         raise EditError("Savecraft could not find this inventory where it expected it in the "
                         "save. Nothing was moved.")
-    pair = ie.owner_pair(dst, api.inventories_of(root))
+    pair = ie.owner_pair(dst, ie.inventories(root))
     kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
     whys = _left_out(dst, [(s.item, s.kind, ie._node(root, ie._where_slot(src, s)))
                            for _i, s in found], data, pair, kind)
@@ -558,7 +559,7 @@ def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, 
             raise EditError(f"{ie._name(dst, root)} has {len(places)} empty "
                             f"slot{'s' if len(places) != 1 else ''}, and {len(found)} were "
                             "dragged. Nothing was moved.")
-    pair = ie.owner_pair(dst, api.inventories_of(root))
+    pair = ie.owner_pair(dst, ie.inventories(root))
     kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
     added, adding, changes = [], [], []
     for (_i, slot), (cx, cy) in zip(found, places):
@@ -587,13 +588,14 @@ def move_many_across(root: dict, refs: list, where: tuple, dragged: ie.SlotRef, 
         f"{ie._name(src, root)} into {ie._name(dst, root)}", tuple(changes), ask))
 
 
+@ie.walks_once
 def staying(root: dict, refs: list, where: tuple, data: GameData | None) -> list:
     """(name, why) of what :func:`move_many_across` leaves where it is: it cannot go there
     (the game does not pack it, or the inventory does not install it); none when all would
     stay (that move is refused)."""
     dst = ie.inventory(root, where)
     found = [ie._slot(root, ref) for ref in refs]
-    pair = ie.owner_pair(dst, api.inventories_of(root))
+    pair = ie.owner_pair(dst, ie.inventories(root))
     kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
     whys = _left_out(dst, [(s.item, s.kind, ie._node(root, ie._where_slot(src, s)))
                            for src, s in found], data, pair, kind)
@@ -612,7 +614,7 @@ def paste(root: dict, where: tuple, at: tuple[int, int] | None, clip: Stacks,
     :func:`inventory_edits.known_max` by default. Technology the game does not pack is left out
     where it would go packed (:func:`packable`); the rest all or nothing: refused with why."""
     dst = ie.inventory(root, where)
-    clip, _left = packable(dst, clip, data, ie.owner_pair(dst, api.inventories_of(root)),
+    clip, _left = packable(dst, clip, data, ie.owner_pair(dst, ie.inventories(root)),
                            ie.ship_class(data, ie.model_of(root, dst))
                            if dst.owner == "ship" else None)
     limit = most or ie.known_max
@@ -627,7 +629,7 @@ def paste(root: dict, where: tuple, at: tuple[int, int] | None, clip: Stacks,
                         "save: the save may have changed since it was read. Nothing was "
                         "changed.")
     added, asks, adding = [], [], []
-    pair = ie.owner_pair(dst, api.inventories_of(root))
+    pair = ie.owner_pair(dst, ie.inventories(root))
     kind = ie.ship_class(data, ie.model_of(root, dst)) if dst.owner == "ship" else None
     for stack, (x, y) in zip(clip.stacks, places):
         label = ie._label(data, stack.item, stack.kind)

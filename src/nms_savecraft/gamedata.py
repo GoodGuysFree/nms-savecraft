@@ -13,7 +13,10 @@ from pathlib import Path
 
 from . import modnames
 
-FORMAT = 1
+FORMAT = 2
+#: The formats read: 2 is 1 without the research notes (nmsdata 2.0.0, response 110: only
+#: fields removed, rules.save_versions.confidence added; nothing here reads what went).
+FORMATS = (1, 2)
 
 #: Where an id from a save is looked up, by the slot's InventoryType (the game-data interface).
 TABLES_FOR = {
@@ -80,7 +83,7 @@ def sets(root: str | Path) -> list[SetInfo]:
                                tuple(int(b) for b in bases)))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise GameDataError(f"the game data set {path.parent.name} is of another shape") from exc
-    return sorted(out, key=lambda s: int(s.build) if s.build.isdigit() else 0)
+    return sorted(out, key=lambda s: int(s.build) if s.build.isascii() and s.build.isdigit() else 0)
 
 
 def set_for(root: str | Path, base_version: int) -> SetInfo | None:
@@ -119,14 +122,65 @@ class GameData:
         self.build = build
         self.language = language
         self._tables: dict[str, dict] = {}
+        self._alike: dict[int, frozenset[str]] = {}
 
     @property
     def mission_version(self) -> int:
         """The MissionVersion the build's saves number missions by, the one its ``missions``
         table is built for (nmsdata 1.24.0: set.json ``game.mission_version``; a set from
         before it, 7.14 to 7.15.1, is of 41)."""
-        value = (self.info.get("game") or {}).get("mission_version")
-        return value if isinstance(value, int) and not isinstance(value, bool) else 41
+        return _mission_version(self.info)
+
+    def missions_alike(self, version: object) -> frozenset[str]:
+        """The ids of the missions a save of MissionVersion ``version`` numbers as this set
+        does (patch day: only the missions that changed are refused): all of them for this
+        set's own version; else those whose stages the newest older set of ``version`` gives
+        alike (:mod:`missionnumbers`; a kit holds them in its set's ``missions_alike.json``);
+        none for a version no older set has (a newer game's save)."""
+        if version == self.mission_version:
+            return frozenset(self.table("missions"))
+        if not isinstance(version, int) or isinstance(version, bool):
+            return frozenset()
+        if version not in self._alike:
+            self._alike[version] = self._numbered_alike(version)
+        return self._alike[version]
+
+    def _numbered_alike(self, version: int) -> frozenset[str]:
+        from . import missionnumbers
+        held = self.root / "sets" / self.build / missionnumbers.FILE
+        if held.is_file():
+            try:
+                ids = json.loads(held.read_text(encoding="utf-8")).get(str(version))
+            except (OSError, ValueError, AttributeError):
+                return frozenset()
+            return frozenset(i for i in ids if isinstance(i, str)) if isinstance(ids, list) \
+                else frozenset()
+        older = self.older_set(version)
+        if older is None:
+            return frozenset()
+        try:
+            return missionnumbers.alike(self.table("missions"), older.table("missions"))
+        except GameDataError:
+            return frozenset()
+
+    def older_set(self, version: int) -> "GameData | None":
+        """The newest set before this one whose saves number missions by ``version``, with a
+        ``missions`` table; None when there is none."""
+        mine = _build_number(self.build)
+        found = None
+        for path in self.root.glob("sets/*/set.json"):
+            build = path.parent.name
+            if _build_number(build) >= mine:
+                continue
+            try:
+                info = _set_json(path)
+            except GameDataError:
+                continue
+            if _mission_version(info) != version or not (info.get("tables") or {}).get("missions"):
+                continue
+            if found is None or _build_number(build) > _build_number(found):
+                found = build
+        return GameData(self.root, found, self.language) if found is not None else None
 
     def table(self, name: str) -> dict:
         """The merged records of one table; empty when the set does not have it."""
@@ -137,8 +191,9 @@ class GameData:
                     held = json.loads((self.root / shard).read_text(encoding="utf-8"))
                 except (OSError, ValueError) as exc:
                     raise GameDataError(f"the game data's {name} cannot be read") from exc
-                if not isinstance(held, dict) or held.get("format") != FORMAT:
-                    raise GameDataError(f"the game data's {name} is not format {FORMAT}")
+                if not isinstance(held, dict) or held.get("format") not in FORMATS:
+                    raise GameDataError(f"the game data's {name} is not a format Savecraft "
+                                        f"reads")
                 records.update(held.get("records") or {})
             self._tables[name] = records
         return self._tables[name]
@@ -327,6 +382,17 @@ class GameData:
                     bool(record.get("retired")), charges, cls)
 
 
+def _mission_version(info: dict) -> int:
+    """A set's MissionVersion (set.json ``game.mission_version``, nmsdata 1.24.0; a set from
+    before it, 7.14 to 7.15.1, is of 41)."""
+    value = (info.get("game") or {}).get("mission_version") if isinstance(info, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else 41
+
+
+def _build_number(build: str) -> int:
+    return int(build) if build.isascii() and build.isdigit() else 0
+
+
 def leftovers(data) -> frozenset[str]:
     """The developer leftovers of ``data``: the corvette parts (base parts with a
     CorvettePartCategory) whose name the game has no text for, so they show a raw text id
@@ -380,8 +446,9 @@ def _set_json(path: Path) -> dict:
         info = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise GameDataError(f"the game data set {path.parent.name} cannot be read") from exc
-    if not isinstance(info, dict) or info.get("format") != FORMAT:
-        raise GameDataError(f"the game data set {path.parent.name} is not format {FORMAT}")
+    if not isinstance(info, dict) or info.get("format") not in FORMATS:
+        raise GameDataError(f"the game data set {path.parent.name} is not a format Savecraft "
+                            f"reads")
     return info
 
 
@@ -396,7 +463,7 @@ def _split(raw: str) -> tuple[str | None, int | None]:
         return (data[:6].decode("utf-8", "surrogateescape"),
                 int(seed) if seed.isdigit() else None)
     base, _, seed_text = raw.partition("#")
-    return base, int(seed_text) if seed_text.isdigit() else None
+    return base, int(seed_text) if seed_text.isascii() and seed_text.isdigit() else None
 
 
 def _hashed(base: str) -> bool:

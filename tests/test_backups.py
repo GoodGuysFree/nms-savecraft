@@ -163,3 +163,37 @@ def test_the_welcome_shows_the_hourglass_while_its_zip_is_made(window, tmp_path,
         if win.winfo_exists():
             assert not waiting.is_held(win)
             win.destroy()
+
+
+def test_the_backup_shows_its_progress_in_a_window_that_holds_the_rest(window, tmp_path,
+                                                                     monkeypatch):
+    """Report 0.1.3.t1 F12 (GGF 2026-12-24): a progress bar, and nothing else can be started
+    meanwhile."""
+    dest = tmp_path / "NMS saves.zip"
+    monkeypatch.setattr(backups.filedialog, "asksaveasfilename", lambda **k: str(dest))
+    made = api.zip_live_folders
+    seen = []
+
+    def zip_slowly(*a, progress=None, **k):
+        def step(done, total):
+            progress(done, total)
+            seen.append(done)
+        return made(*a, progress=step, **k)
+    monkeypatch.setattr(backups.api, "zip_live_folders", zip_slowly)
+    shown = []
+    real_busy = backups.actions.busy
+
+    def busy(app, text, work, **k):
+        win, bar, label = app.backup_progress
+        shown.append((win.grab_current() == win, win.protocol("WM_DELETE_WINDOW")))
+        result = real_busy(app, text, work, **k)
+        win.update()
+        win.after(150, lambda: None)
+        for _ in range(3):
+            win.update()
+        shown.append((float(bar.cget("value")), str(label.cget("text"))))
+        return result
+    monkeypatch.setattr(backups.actions, "busy", busy)
+    assert backups.zip_saves(window) == dest
+    assert seen and shown[0][0] is True
+    assert window.backup_progress is None

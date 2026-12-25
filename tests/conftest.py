@@ -368,6 +368,16 @@ def _saves_of_the_test_game(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _live_folders_looked_for_again():
+    """The poll's list of live save folders (kept a minute) is not carried from one test
+    into the next, which may patch where the live folders are."""
+    from nms_savecraft import saveindex
+    saveindex.forget_live_dirs()
+    yield
+    saveindex.forget_live_dirs()
+
+
+@pytest.fixture(autouse=True)
 def _nothing_settled_left_over():
     """What the vault settled by itself in an earlier test (one that cuts a write off) is not
     said in this one: each test starts with none kept (writer.take_settled)."""
@@ -410,6 +420,13 @@ def _no_real_dialogs(monkeypatch):
     try:                                # the copied station's own window
         from nms_savecraft.gui import actions
         monkeypatch.setattr(actions, "ask_station", answer("ask_station", False))
+    except ImportError:                 # no Tk here: no window either
+        pass
+    try:                                # the expedition milestone warning (its own window)
+        from nms_savecraft.gui import milestonewarn
+        monkeypatch.setattr(milestonewarn, "asked",
+                            lambda app, names: opened.append(
+                                f"milestonewarn: {', '.join(names)[:120]}") or False)
     except ImportError:                 # no Tk here: no window either
         pass
     yield

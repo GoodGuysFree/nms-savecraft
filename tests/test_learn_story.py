@@ -29,6 +29,10 @@ class _Data:
     def table(self, name):
         return self.tables.get(name, {})
 
+    def missions_alike(self, version):
+        """7.15's numbering (41) left every mission here as 7.16's (42)."""
+        return frozenset(self.tables["missions"]) if version == 41 else frozenset()
+
     def item(self, raw, kind=None):
         return None
 

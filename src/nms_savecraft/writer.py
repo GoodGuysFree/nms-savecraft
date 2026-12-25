@@ -399,13 +399,24 @@ def undo_readiness(change: dict) -> str | None:
     return None
 
 
-def current_member(place: Place) -> api.MemberView:
-    """The save the slot at ``place`` loads now (the game may have saved since it was read)."""
-    slot = api.scan_save_dir(place.folder).slots.get(place.slot)
+def current_member(place: Place, scans: dict | None = None) -> api.MemberView:
+    """The save the slot at ``place`` loads now (the game may have saved since it was read).
+    ``scans``: folder -> its scan, kept by a caller that looks up several slots, so each
+    folder is scanned once (it reads and decrypts every meta in it)."""
+    slot = _scan(place.folder, scans).slots.get(place.slot)
     member = slot.newest if slot is not None else None
     if member is None:
         raise ValueError("That slot holds no save now.")
     return member
+
+
+def _scan(folder, scans: dict | None):
+    if scans is None:
+        return api.scan_save_dir(folder)
+    key = str(folder)
+    if key not in scans:
+        scans[key] = api.scan_save_dir(folder)
+    return scans[key]
 
 
 #: What the core settled by itself (a write cut off before it changed anything, ended; one cut
@@ -716,12 +727,13 @@ def keep_written_facts(store: held.Held, places, cache_dir: Path | None) -> None
     """What each save at ``places`` holds, just written from its held changes (still held),
     kept under the written file's version, so the read after the write does not decode it
     (for responsiveness). Off the window's thread; never raises."""
+    scans: dict = {}                    # each folder scanned once, not once per slot
     for place in places:
         facts = store.facts(place) if store.holds(place) else None
         if facts is None:
             continue
         try:
-            data = Path(current_member(place).data_path).read_bytes()
+            data = Path(current_member(place, scans).data_path).read_bytes()
         except (OSError, ValueError):
             continue
         saveindex.keep_written(cache_dir, data, facts)
@@ -1021,7 +1033,7 @@ def remember(op_id: str, what: str, place: Place, save_name: str, undoes: str = 
 def _append(entry: dict) -> None:
     path = config.app_dir() / CHANGES
     try:
-        config.app_dir().mkdir(parents=True, exist_ok=True)
+        config.private_app_dir()
         with open(path, "a+b") as f:
             f.seek(0, os.SEEK_END)
             if f.tell():                # a line a crash cut short must not swallow this one
@@ -1429,9 +1441,10 @@ def unkept_words(places, vault_root: Path | None, *, done: bool = False) -> str:
     if kept is None:
         return ""
     said = []
+    scans: dict = {}                    # each folder scanned once, not once per slot
     for place in places:
         try:
-            view = api.scan_save_dir(place.folder).slots.get(place.slot)
+            view = _scan(place.folder, scans).slots.get(place.slot)
         except (OSError, ValueError):
             continue
         if view is None:

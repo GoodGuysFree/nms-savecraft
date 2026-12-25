@@ -84,23 +84,7 @@ class Snapshot:
         """A save version's game release in a few characters ("7.16"), as a list to pick a save
         from shows it: the game data's ``rules.save_versions``, else the releases Savecraft
         knows, "newer than 7.16" past them, "before 7.00" before them; "" when not known."""
-        if not base_version:
-            return ""
-        row = None
-        if self.data is not None:
-            try:
-                row = (self.data.table("rules.save_versions") or {}).get(str(base_version))
-            except Exception:  # noqa: BLE001 - older game data: no such table
-                row = None
-        if isinstance(row, dict) and row.get("release"):
-            return str(row["release"])
-        if base_version in writer.RELEASES:
-            return writer.RELEASES[base_version]
-        if base_version > max(writer.RELEASES):
-            return f"newer than {writer.SUPPORTED}"
-        if base_version < min(writer.RELEASES):
-            return f"before {writer.RELEASES[min(writer.RELEASES)]}"
-        return f"version {base_version}"
+        return release_words(base_version, self.data)
 
     def picker_label(self, place: saveindex.Place, name: str, base_version: int | None,
                      context: str = "") -> str:
@@ -191,15 +175,73 @@ def game_data(settings: Settings) -> tuple[gamedata.GameData | None, str]:
         return None, f"the game data cannot be used ({type(exc).__name__})"
 
 
-def release_of(root: Path | None, base: int | None) -> str:
-    """The game release that writes save version ``base``, as the game data knows it: "7.13";
-    "before 7.03" or "after 7.13" outside the data; "" when there is no data or no version."""
+def release_words(base_version: int | None, data=None) -> str:
+    """A save version's game release in a few characters ("7.16"), the same words on every
+    page (report 0.1.3.t1 RS1): the game data's ``rules.save_versions``, else the releases
+    Savecraft knows, "newer than 7.16" past them, "before 7.00" before them; "" when not
+    known."""
+    if not base_version:
+        return ""
+    row = None
+    if data is not None:
+        try:
+            row = (data.table("rules.save_versions") or {}).get(str(base_version))
+        except Exception:  # noqa: BLE001 - older game data: no such table
+            row = None
+    if isinstance(row, dict) and row.get("release"):
+        return str(row["release"])
+    if base_version in writer.RELEASES:
+        return writer.RELEASES[base_version]
+    if base_version > max(writer.RELEASES):
+        return f"newer than {writer.SUPPORTED}"
+    if base_version < min(writer.RELEASES):
+        return f"before {writer.RELEASES[min(writer.RELEASES)]}"
+    return f"version {base_version}"
+
+
+_NEWEST: dict = {}
+
+
+def _newest_data(root: Path, build: str):
+    """The newest set's game data, kept per root and build (one per read, not per save)."""
+    key = (str(root), build)
+    if key not in _NEWEST:
+        _NEWEST.clear()
+        try:
+            _NEWEST[key] = gamedata.GameData(root, build)
+        except (gamedata.GameDataError, OSError):
+            _NEWEST[key] = None
+    return _NEWEST[key]
+
+
+def known_sets(root: Path | None) -> list:
+    """The game data's sets that know their save versions, read once for a whole list of saves
+    (:func:`release_of` per save read them all again)."""
+    if root is None:
+        return []
+    try:
+        return [s for s in gamedata.sets(root) if s.base_versions]
+    except gamedata.GameDataError:
+        return []
+
+
+def release_of(root: Path | None, base: int | None, known: list | None = None) -> str:
+    """The game release that writes save version ``base``, in the words every page uses
+    (:func:`release_words`, from the newest set's ``rules.save_versions``); without that table
+    as the sets know it: "7.13", "before 7.03" or "after 7.13"; "" when there is no data or no
+    version."""
     if root is None or not base:
         return ""
-    try:
-        known = [s for s in gamedata.sets(root) if s.base_versions]
-    except gamedata.GameDataError:
-        return ""
+    if known is None:
+        known = known_sets(root)
+    newest = _newest_data(root, known[-1].build) if known else None
+    if newest is not None:
+        try:
+            has_table = bool(newest.table("rules.save_versions"))
+        except Exception:  # noqa: BLE001 - older game data: no such table
+            has_table = False
+        if has_table:
+            return release_words(base, newest)
     exact = [s for s in known if base in s.base_versions]
     if exact:
         return exact[-1].release
@@ -243,10 +285,11 @@ def load(settings: Settings, cache_dir: Path | None, *, folders: list[Path] | No
     for place, member in saveindex.live_members(folders) if unreadable else ():
         members.setdefault(place, member)
     facts = {s.place: s.facts for s in live.saves}
+    with_versions = known_sets(root)    # once for every save, not once per save
     for place, member in members.items():
         info = member.info
         base = info.base_version if info is not None else None
-        release = release_of(root, base)
+        release = release_of(root, base, with_versions)
         known = facts.get(place)
         totals = known.parts if known is not None else None
         parts = totals.get(known.active or "base") if totals else None

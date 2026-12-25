@@ -2833,3 +2833,22 @@ def test_a_ship_holding_an_egg_offers_to_move_the_egg_out_first_and_then_is_copi
             assert "Nest" in [a.name for a in api.assets_of(roots[2]) if a.kind == "ship"]
         finally:
             close(window)
+
+
+class _Versions:
+    """Game data whose rules.save_versions knows an old release and an inferred one."""
+
+    def table(self, name):
+        return {"4221": {"release": "6.45.1"}, "4213": {"release": None, "name": "Xeno Arena"},
+                "4236": {"release": "7.16"}} if name == "rules.save_versions" else {}
+
+
+@pytest.mark.parametrize("base", [4221, 4213, 4236, 9999])
+def test_the_saves_page_and_the_pick_lists_name_a_version_alike(tmp_path, monkeypatch, base):
+    """Report 0.1.3.t1 RS1: 'before 7.03' on the Saves page, 'before 7.00' / '6.45.1' where a
+    save is picked."""
+    monkeypatch.setattr(loader, "_newest_data", lambda root, build: _Versions())
+    assert loader.release_of(build_root(tmp_path / "d"), base) == \
+        loader.release_words(base, _Versions())
+    assert loader.release_words(4221, _Versions()) == "6.45.1"
+    assert loader.release_words(4213, _Versions()).startswith("before ")

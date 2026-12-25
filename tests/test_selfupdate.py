@@ -6,11 +6,13 @@ zip and the shape of the batch that does the swap.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
 import time
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -292,6 +294,7 @@ def staged(tmp_path, monkeypatch):
     release = updates.Release(
         "9.9.9", "https://github.com/o/r/releases/9",
         asset_url="https://github.com/o/r/releases/download/v9.9.9/a.zip",
+        asset_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
     )
     return release, install, tmp_path / "work"
 
@@ -317,12 +320,19 @@ def test_a_download_that_is_not_the_promised_version_is_refused(staged, monkeypa
     """A mismatched build is either the wrong asset or a corrupt download; either way it
     must not be installed."""
     release, install, work = staged
-    wrong = updates.Release(
-        "8.8.8", "https://github.com/o/r/releases/8",
-        asset_url="https://github.com/o/r/releases/download/v8.8.8/a.zip",
-    )
+    wrong = replace(release, version="8.8.8")
     with pytest.raises(updates.UpdateInstallError, match="says it is version 9.9.9"):
         updates.prepare(wrong, install, workdir=work, pid=4242)
+
+
+@pytest.mark.parametrize("digest", ["0" * 64, ""])
+def test_a_download_that_is_not_the_file_github_has_is_refused(staged, digest):
+    """Report 0.1.3.t1 F3: the whole zip is checked against GitHub's SHA-256, not only the
+    launcher's signature; a release with no digest is not installed either."""
+    release, install, work = staged
+    with pytest.raises(updates.UpdateInstallError, match="not the file GitHub has"):
+        updates.prepare(replace(release, asset_sha256=digest), install, workdir=work, pid=4242)
+    assert not list(work.parent.glob("*.cmd"))
 
 
 def test_prepare_verifies_the_signature_before_writing_the_script(staged, monkeypatch):

@@ -157,7 +157,11 @@ def same_asset(a: Copy, b: Copy) -> bool:
 #: The kinds whose picture says it may be inaccurate ("When we start rendering
 #: Corvettes, we should include a line (maybe in red) saying 'May be inaccurate'"; companions
 #: too, drawn without fur, bone scaling or accessories: "Yes.")
-INACCURATE = frozenset({"corvette", "companion", "frigate", "pilot"})   # the game's data: not
+INACCURATE = frozenset({"corvette", "companion", "frigate", "pilot"})
+#: Said when the pointer is on "May be inaccurate" (a Mac tester could not find out why).
+INACCURATE_WHY = ("Savecraft draws this picture itself, from the game's data. It has not been "
+                  "compared with how the game shows it yet, so colours, parts or details may "
+                  "differ. The save is not affected: only the picture.")   # the game's data: not
 #                                     compared with the game yet
 #: The widest an asset's picture is shown, at 96 dpi; the picture set's are up to ~460 px
 #: (I want the ship about 20% larger).
@@ -691,12 +695,10 @@ class AssetsPage(ttk.Frame):
         if key != self._closed_of:
             self._closed, self._closed_of = set(), key
         self._group_ids = groups
-        again = None
         active = self.snap.active_contexts()
         marks = dots.Marks(self.app.held)
         # each save's exocraft, as the Inventories page marks them
         vehicles = {s.place: (s.facts.vehicles or {}) for s in self.snap.live.saves}
-        shown_n = other_n = 0
         lists: dict[tuple, list] = {}       # (place, list in the save) -> (place in it, row)
         visible = self._visible()
         # First seen while visited systems are listed, and only then
@@ -704,52 +706,12 @@ class AssetsPage(ttk.Frame):
                 if cid != "seen" or any(c.asset.kind == "system" for c in visible)]
         if _shown_ids(self.tree) != want:
             self.tree["displaycolumns"] = want
-        for n, c in enumerate(visible):
-            cells = self.cells(c)
-            if any(cells[col] != value for col, value in self.only.items()):
-                continue
-            shown_n += 1
-            other_n += c.load == "other"
-            parent = ""
-            if key:
-                gval = {"save": cells["save"], "type": cells["type"], "platform": cells["platform"],
-                        "galaxy": cells["galaxy"] or "(none)",
-                        "kind": present.PLURAL[c.asset.kind]}[key]
-                if gval not in groups:
-                    groups[gval] = self.tree.insert("", "end", open=gval not in self._closed,
-                                                    values=(gval,), tags=("group",))
-                parent = groups[gval]
-            values = [cells[cid] for cid, _h, _w in COLUMNS]
-            # the star, the part's tint and the change dot are the save that loads' (S47)
-            mine = c.load != "other"
-            values[0] += star(c.asset) if mine else ""
-            note = exocraft.NOTE.get(vehicles.get(c.place, {}).get(
-                f"{c.asset.context}|{c.asset.index}")) if mine and c.asset.kind == "exocraft" \
-                else None
-            if note:
-                values[0] += f" ({note})"
-            other = mine and active.get(c.place) not in (None, c.asset.context)
-            dot = dots.image(self.app, marks.of(c.place, c.asset.where) if mine else None)
-            tags = (OTHER_CONTEXT,) if other else ()
-            tags += (UNBUILT,) if note else ()
-            if c.load == "other":
-                tags += (MARK_OTHER,)
-            elif c.asset.context == "expedition" and self.mark_of(c):
-                tags += (MARK_RISK,)
-            issue = self.egg_issue(c)
-            if issue is not None:               # red, or grey for an item in a machine or grave
-                tags += (eggcheck.STRAY_TAG if issue.kind in (eggcheck.STRAY, eggcheck.UNKNOWN)
-                         else eggcheck.TAG,)
-            if self.lost_auth(c):
-                tags += (LOST_AUTH,)
-            iid = self.tree.insert(parent, "end", iid=f"c{n}", values=values, image=dot,
-                                   tags=tags)
-            self.rows[iid] = c
-            where = tuple(c.asset.where or ())
-            if mine and where and isinstance(where[-1], int):
-                lists.setdefault((c.place, where[:-1]), []).append((where[-1], iid))
-            if keep is not None and again is None and same_asset(c, keep):
-                again = iid
+        self._memo = {}                     # each row's facts worked out once (cells and tags)
+        try:
+            self._fill_rows(visible, key, groups, active, vehicles, marks, lists, keep)
+        finally:
+            self._memo = None
+        shown_n, other_n, again = self._filled
         # what a change not applied yet takes out: struck through, with that change's dot,
         # where it stood until it is applied; nothing on it to act on
         self.gone_rows = {}
@@ -808,6 +770,60 @@ class AssetsPage(ttk.Frame):
         else:
             self._show_detail(None)
 
+    def _fill_rows(self, visible, key, groups, active, vehicles, marks, lists, keep) -> None:
+        """The rows of :meth:`refresh`: (shown, from a slot's other save, the row to select
+        again) kept in ``self._filled``."""
+        shown_n = other_n = 0
+        again = None
+        for n, c in enumerate(visible):
+            cells = self.cells(c)
+
+            if any(cells[col] != value for col, value in self.only.items()):
+                continue
+            shown_n += 1
+            other_n += c.load == "other"
+            parent = ""
+            if key:
+                gval = {"save": cells["save"], "type": cells["type"], "platform": cells["platform"],
+                        "galaxy": cells["galaxy"] or "(none)",
+                        "kind": present.PLURAL[c.asset.kind]}[key]
+                if gval not in groups:
+                    groups[gval] = self.tree.insert("", "end", open=gval not in self._closed,
+                                                    values=(gval,), tags=("group",))
+                parent = groups[gval]
+            values = [cells[cid] for cid, _h, _w in COLUMNS]
+            # the star, the part's tint and the change dot are the save that loads' (S47)
+            mine = c.load != "other"
+            values[0] += star(c.asset) if mine else ""
+            note = exocraft.NOTE.get(vehicles.get(c.place, {}).get(
+                f"{c.asset.context}|{c.asset.index}")) if mine and c.asset.kind == "exocraft" \
+                else None
+            if note:
+                values[0] += f" ({note})"
+            other = mine and active.get(c.place) not in (None, c.asset.context)
+            dot = dots.image(self.app, marks.of(c.place, c.asset.where) if mine else None)
+            tags = (OTHER_CONTEXT,) if other else ()
+            tags += (UNBUILT,) if note else ()
+            if c.load == "other":
+                tags += (MARK_OTHER,)
+            elif c.asset.context == "expedition" and self.mark_of(c):
+                tags += (MARK_RISK,)
+            issue = self.egg_issue(c)
+            if issue is not None:               # red, or grey for an item in a machine or grave
+                tags += (eggcheck.STRAY_TAG if issue.kind in (eggcheck.STRAY, eggcheck.UNKNOWN)
+                         else eggcheck.TAG,)
+            if self.lost_auth(c):
+                tags += (LOST_AUTH,)
+            iid = self.tree.insert(parent, "end", iid=f"c{n}", values=values, image=dot,
+                                   tags=tags)
+            self.rows[iid] = c
+            where = tuple(c.asset.where or ())
+            if mine and where and isinstance(where[-1], int):
+                lists.setdefault((c.place, where[:-1]), []).append((where[-1], iid))
+            if keep is not None and again is None and same_asset(c, keep):
+                again = iid
+        self._filled = (shown_n, other_n, again)
+
     def cells(self, c: Copy) -> dict[str, str]:
         """What the list shows of ``c``, by column (the name without its in-use mark)."""
         data = self.snap.data
@@ -829,9 +845,20 @@ class AssetsPage(ttk.Frame):
                 "copies": present.copies_short(self.snap.index, c),
                 "loads": loads}
 
+    def _memoed(self, what: str, c, work):
+        """``work()`` once per row while :meth:`refresh` fills the list (its cells and its
+        tags ask the same), else each time."""
+        memo = getattr(self, "_memo", None)
+        if memo is None or c is None:
+            return work()
+        key = (what, id(c))
+        if key not in memo:
+            memo[key] = work()
+        return memo[key]
+
     def mark_of(self, c: Copy):
         """Where ``c`` is and whether the game loads it (S46): the live save's part."""
-        return self.snap.mark_of(c)
+        return self._memoed("mark", c, lambda: self.snap.mark_of(c))
 
     def _mark_tip(self, iid: str) -> str:
         c = self.rows.get(iid)
@@ -845,7 +872,8 @@ class AssetsPage(ttk.Frame):
         """Whether ``c`` is a ship that lost its authentication to Fabricator parts left in
         its look: its (!) mark, its red row and its card's
         line; Restore authentication on its menu puts it right."""
-        return c is not None and itemactions.lost_auth(self.app, c)
+        return c is not None and self._memoed("auth", c,
+                                              lambda: itemactions.lost_auth(self.app, c))
 
     def _egg_issues(self) -> tuple:
         """(the read, (place, part, egg number) -> eggcheck.Issue, the rows of egg items with
@@ -874,6 +902,9 @@ class AssetsPage(ttk.Frame):
         the slot loads); None for any other."""
         if c is None or c.asset.kind != "egg" or c.load == "other":
             return None
+        return self._memoed("egg", c, lambda: self._egg_issue_of(c))
+
+    def _egg_issue_of(self, c: Copy):
         facts = c.asset.facts if isinstance(c.asset.facts, dict) else {}
         n = facts.get(eggcheck.ITEM_ROW) or (
             c.asset.index + 1 if isinstance(c.asset.index, int) else None)
@@ -1337,6 +1368,7 @@ class AssetsPage(ttk.Frame):
             note = ttk.Label(into, text="May be inaccurate", style="Card.TLabel",
                              foreground=self.app.p["danger"])
             note.pack(anchor="center", pady=(0, 8))
+            itemactions.tip(note, INACCURATE_WHY)
 
     def _show_detail(self, c: Copy | None) -> None:
         self.card(c, self.detail)

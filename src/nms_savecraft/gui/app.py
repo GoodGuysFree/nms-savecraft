@@ -252,7 +252,7 @@ class App(tk.Tk):
             for seq in widgets.with_command(self, key):
                 self.bind_all(seq, lambda e, s=step: self.zoom(s))
         kept = self.settings.zoom
-        if kept.isdigit() and int(kept) != 100:
+        if kept.isascii() and kept.isdigit() and int(kept) != 100:
             self.zoom_percent = max(theme.ZOOM_MIN, min(theme.ZOOM_MAX, int(kept)))
             theme.zoom(self, self.f, self._sizes, self.zoom_percent)
             self._fit_nav()
@@ -1647,6 +1647,7 @@ def with_vault(title: str, vault: Path | None, saves: Path | None = None) -> str
 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
+    config.private_app_dir()            # this user's only (report 0.1.3.t1 F10)
     timing.keep(config.app_dir())       # timings.log: how long a change takes
     from . import errorlog              # errors.log: every error, for a bug report
     errorlog.keep(config.app_dir())

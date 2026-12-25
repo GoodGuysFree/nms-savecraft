@@ -58,9 +58,37 @@ def _node(root: dict, where: tuple) -> object:
     return node
 
 
+#: The inventories of the save a :func:`walks_once` edit is being made from (root id, list).
+_WALKED: list = []
+
+
+def inventories(root: dict) -> list:
+    """``api.inventories_of(root)``, walked once for a whole :func:`walks_once` edit (one of
+    several slots: GGF 2026-12-24, checks once before the loop, never in it)."""
+    for held_root, found in _WALKED:
+        if held_root is root:
+            return found
+    return api.inventories_of(root)
+
+
+def walks_once(fn):
+    """An edit of several slots whose save is walked for its inventories once, not once per
+    slot. The save is only read while the edit is made."""
+    @functools.wraps(fn)
+    def wrapped(root, *args, **kwargs):
+        if any(held_root is root for held_root, _f in _WALKED):
+            return fn(root, *args, **kwargs)
+        _WALKED.append((root, api.inventories_of(root)))
+        try:
+            return fn(root, *args, **kwargs)
+        finally:
+            _WALKED.pop()
+    return wrapped
+
+
 def inventory(root: dict, where: tuple) -> api.Inventory:
     """The inventory at ``where`` as the save holds it now."""
-    found = next((i for i in api.inventories_of(root) if i.where == tuple(where)), None)
+    found = next((i for i in inventories(root) if i.where == tuple(where)), None)
     if found is None:
         raise EditError("This inventory is not in the save now; the list was read again.")
     return found
@@ -209,6 +237,7 @@ def _delete(root: dict, ref: SlotRef, data: GameData | None = None) -> Edit:
 
 
 @_keeps_mirror
+@walks_once
 def delete_many(root: dict, refs: list, data: GameData | None = None) -> Edit:
     """The edit that removes several stacks of one inventory at once (Del with several
     picked). An egg's item goes only on its own (its egg goes with it)."""
@@ -297,6 +326,7 @@ def fill(root: dict, ref: SlotRef, data: GameData | None = None) -> Edit:
                 (_set(root, _where_slot(inv, slot), "Amount", most),))
 
 
+@walks_once
 def _each(root: dict, refs: list, one, data: GameData | None, verb: str, what: str) -> Edit:
     """``one`` (an edit of one stack) made to every stack ``refs`` names, in one change
     (an action works on all selected slots): "``verb`` 3 ``what`` in
@@ -311,6 +341,7 @@ def _each(root: dict, refs: list, one, data: GameData | None, verb: str, what: s
                 tuple(c for edit in made for c in edit.changes))
 
 
+@walks_once
 def fill_many(root: dict, refs: list, data: GameData | None = None) -> Edit:
     """Every stack ``refs`` names to its limit, a technology recharged (:func:`fill`)."""
     tech = all(_slot(root, ref)[1].kind == "Technology" for ref in refs)
@@ -663,7 +694,7 @@ def _egg(slot: api.Slot) -> bool:
     them it may sit in any inventory: the game finds the egg by the number alone (from the
     game data)."""
     item = slot.item or ""
-    return item.startswith("EGG") and item[3:].isdigit()
+    return item.startswith("EGG") and item[3:].isascii() and item[3:].isdigit()
 
 
 _EGG = ("An egg's item names its egg in this save and its game (main or expedition); it "
@@ -1524,7 +1555,15 @@ def can_supercharge(inv: api.Inventory, data: GameData | None, x: int, y: int) -
     """Whether the open slot (x, y) of ``inv`` may be supercharged: any open slot of a
     technology inventory not supercharged yet (users may supercharge everything if they
     want); past the game's own count or corner :func:`supercharge` asks."""
-    return _chargeable(inv, data) and (x, y) in set(inv.valid)         and (x, y) not in _supercharged(inv)
+    return (x, y) in chargeable_cells(inv, data)
+
+
+def chargeable_cells(inv: api.Inventory, data: GameData | None) -> set:
+    """Every slot of ``inv`` :func:`can_supercharge` says yes to, worked out once for a whole
+    pick of slots (GGF 2026-12-24: checks before the loop, never in it)."""
+    if not _chargeable(inv, data):
+        return set()
+    return set(inv.valid) - set(_supercharged(inv))
 
 
 @_keeps_mirror
@@ -2094,7 +2133,7 @@ def tech_of(item: object, kind: object, data: GameData | None) -> Tech | None:
         if ord(base[0]) >= 0x80 and data is not None:
             found = data.item(item, "Technology")
             base = found.id if found is not None else base
-        return Tech(base, int(seed) if seed.isdigit() else None, False)
+        return Tech(base, int(seed) if seed.isascii() and seed.isdigit() else None, False)
     if kind == "Product" and ord(item[0]) >= 0x80 and data is not None:
         found = data.item(item, "Product")
         if found is not None and found.table in ("items.technology", "items.proctech"):

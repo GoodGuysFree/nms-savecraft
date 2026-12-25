@@ -212,7 +212,8 @@ class Live:
 
 #: What a save of a shape Savecraft's own readers do not expect raises: that save is unreadable,
 #: never every save (one base part's ObjectID a list once stopped the whole read)
-ODD_DATA = (TypeError, KeyError, IndexError, AttributeError)
+#: A save too deep for the walks (report 0.1.3.t1 F5) is said unreadable like any odd one.
+ODD_DATA = (TypeError, KeyError, IndexError, AttributeError, RecursionError)
 
 
 def read_live(folders: Iterable[Path] | None = None, *, cache_dir: Path | None = None,
@@ -259,11 +260,38 @@ def other_members(folders: Iterable[Path] | None = None, *,
                 yield Place(folder, platform, number, other.ref.member_label), other
 
 
+#: How long the list of live save folders is kept for the poll (report 0.1.3.t1 F1: the
+#: core's look for them could take seconds on a Mac, and the window polls every 4 s).
+LIVE_DIRS_TTL = 60.0
+_live_dirs: tuple[float, list] | None = None
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def polled_live_dirs() -> list:
+    """The live save folders for the poll: :func:`api.live_save_dirs` at most once a minute,
+    so a new folder (a new account, a game installed) still shows within a minute."""
+    global _live_dirs
+    now = _now()
+    if _live_dirs is None or now - _live_dirs[0] >= LIVE_DIRS_TTL:
+        _live_dirs = (now, list(api.live_save_dirs()))
+    return _live_dirs[1]
+
+
+def forget_live_dirs() -> None:
+    """Look for the live save folders again at the next poll (tests)."""
+    global _live_dirs
+    _live_dirs = None
+
+
 def live_stamp(folders: Iterable[Path] | None = None) -> tuple:
-    """Size and time of every file in ``folders`` (default: every live save folder): it moves
-    when the game saves, or anything else changes a save. Cheap enough to poll."""
+    """Size and time of every file in ``folders`` (default: every live save folder, the list
+    kept a minute: :func:`polled_live_dirs`): it moves when the game saves, or anything else
+    changes a save. Cheap enough to poll."""
     out = []
-    for folder in api.live_save_dirs() if folders is None else folders:
+    for folder in polled_live_dirs() if folders is None else folders:
         for dirpath, _dirs, names in os.walk(folder):
             for name in names:
                 try:
@@ -362,6 +390,7 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
     """What the decoded save ``root`` holds (a save with changes held in memory, too).
     ``inventories``: its inventories when they were found already."""
     inventories = api.inventories_of(root) if inventories is None else inventories
+    every = inventories                 # the egg check reads them all, from one walk
     # the cut Hovercraft is never listed (exocraft.never_owned), nor what it holds; nor, in a
     # game that owns no freighter, the freighter's starting inventories and the starter frigate
     none = freighter.without(root)
@@ -385,7 +414,7 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
     return Facts(stacks, assets, galaxy, active_context(root),
                  name_inputs(root, [a for a, _state in assets]), vehicles,
                  looks_of(root, [a for a, _state in assets]), construction.totals(root),
-                 eggcheck.to_rows(eggcheck.issues(root)), settlement_rows(root),
+                 eggcheck.to_rows(eggcheck.issues(root, every)), settlement_rows(root),
                  construction.splits(root), beacon_rows(root), _where_now(root),
                  stats_of(root, [a for a, _state in assets]), systems_of(root), room_of(root),
                  chests_of(root, inventories), purple_of(root))

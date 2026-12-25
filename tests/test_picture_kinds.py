@@ -121,6 +121,9 @@ def test_a_corvette_s_picture_says_it_may_be_inaccurate(app, monkeypatch):
         other = dataclasses.replace(ship, asset=dataclasses.replace(ship.asset, kind=kind))
         (note,) = notes(other)
         assert str(note.cget("foreground")) == app.p["danger"]
+        # pointed at, it says why (a Mac tester could not find out)
+        from nms_savecraft.gui import itemactions
+        assert itemactions.tip_of(note) == pages_assets.INACCURATE_WHY
 
 
 def test_several_rows_selected_clear_the_card(app):

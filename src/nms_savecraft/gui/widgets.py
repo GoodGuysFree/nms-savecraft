@@ -2252,13 +2252,13 @@ def chip(master, app, place, code: str | None = None) -> tk.Label:
 def _galaxy_number(v: str):
     """ "12-Name" by its number; one with none last."""
     head = v.split("-", 1)[0]
-    return (0, int(head)) if head.isdigit() else (1, v.lower())
+    return (0, int(head)) if head.isascii() and head.isdigit() else (1, v.lower())
 
 
 def _galaxy_word(v: str):
     """ "12-Name" by its name; one with none last."""
     head, _sep, name = v.partition("-")
-    return (0, name.lower()) if head.isdigit() and name else (1, v.lower())
+    return (0, name.lower()) if head.isascii() and head.isdigit() and name else (1, v.lower())
 
 
 #: The galaxy column's ways to sort: (heading mark, menu word, key).
@@ -2272,7 +2272,7 @@ def _release(v: str):
     side = {"before": -1, "after": 1}.get(word)
     number = rest if side is not None else v.strip()
     parts = number.split(".")
-    if not all(p.isdigit() for p in parts):
+    if not all(p.isascii() and p.isdigit() for p in parts):
         return (1, v.lower())
     return (0, tuple(int(p) for p in parts), side or 0)
 

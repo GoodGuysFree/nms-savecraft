@@ -13,6 +13,7 @@ the status bar says what to choose there. A control built on a page is found by 
 """
 from __future__ import annotations
 
+import functools
 import re
 import time
 import tkinter as tk
@@ -435,6 +436,12 @@ def _tokens(text: str) -> list[str]:
     return [t for t in re.split(r"[^0-9a-z+]+", text) if t]
 
 
+@functools.lru_cache(maxsize=None)
+def _spot_tokens(spot: Spot) -> tuple:
+    """A spot's words cut once, not at every key the user types (GGF 2026-12-24)."""
+    return _tokens(spot.name), [_tokens(w) for w in spot.words], _tokens(spot.what)
+
+
 def matches(query: str, spots: tuple[Spot, ...] = SPOTS, most: int = 8) -> list[Spot]:
     """The spots ``query``'s words match, best first: every word must start a word of its
     name, its other words or its line (a whole phrase of its other words counts too); words
@@ -446,8 +453,7 @@ def matches(query: str, spots: tuple[Spot, ...] = SPOTS, most: int = 8) -> list[
     phrase = " ".join(words)
     found = []
     for n, spot in enumerate(spots):
-        name, other = _tokens(spot.name), [_tokens(w) for w in spot.words]
-        line = _tokens(spot.what)
+        name, other, line = _spot_tokens(spot)
         flat_other = [t for w in other for t in w]
         score = 0
         for w in words:

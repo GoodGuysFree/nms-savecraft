@@ -250,7 +250,8 @@ def test_install_and_uninstall_name_the_same_program_folder_and_shortcut(name):
 def test_install_copies_the_whole_folder_with_the_icon_and_both_shortcuts():
     text = _bat("install.bat").decode("ascii")
     assert 'set "APPSRC=%~dp0"' in text                    # the kit folder it is in
-    assert 'xcopy "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q' in text
+    assert '"%XCOPY%" "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q' in text
+    assert 'set "XCOPY=%SystemRoot%\\System32\\xcopy.exe"' in text
     assert 'set "ICON=%INSTALL_DIR%\\NMSSavecraft.ico"' in text
     assert "call :mklink Desktop" in text and "call :mklink Programs" in text
     assert "$s.TargetPath = $env:TARGET" in text and "$s.Description = 'NMS Savecraft'" in text
