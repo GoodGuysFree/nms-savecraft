@@ -31,7 +31,7 @@ from . import learning
 from .learning import choose_kinds
 from .widgets import (centre_over, closes_on_escape, command_click_toggles, key_words,
                       native_dialog, px, wrap_to)
-from .waiting import wait_cursor
+from .waiting import counted, wait_cursor
 
 log = logging.getLogger(__name__)
 TITLE = "NMS Savecraft"
@@ -178,6 +178,7 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
     app.busy_why = why if why else (was_why if was else "")
     _indicate(app)                          # the hourglass at once, before the work starts
     app.set_status(text)
+    began, turns = time.perf_counter(), 0
     try:
         worker.start()
         while worker.is_alive():
@@ -185,9 +186,14 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
                 app.update()
             except tk.TclError:             # the window went away: wait for the write
                 break
+            turns += 1
             worker.join(0.02)
     finally:
         worker.join()                       # never let go of the write before it ends
+        took = time.perf_counter() - began
+        if took >= 1.0:
+            timing.log.info("busy %.1fs, %d turns of the window meanwhile: %s", took, turns,
+                            text)
         app.working = was
         app.busy_why = was_why
         _indicate(app)
@@ -292,9 +298,16 @@ def change(app):
     saves and no closing until it ends (a read asked meanwhile runs once, after it)."""
     app.working = True
     _indicate(app)
+    began = time.perf_counter()
     try:
-        yield
+        with counted() as meanwhile:
+            yield
     finally:
+        took = time.perf_counter() - began
+        if took >= 1.0 or meanwhile:
+            top = ", ".join(f"{name} x{n}" for name, n in meanwhile.most_common(5))
+            timing.log.info("change ended in %.1fs; %d handlers of the window ran meanwhile%s",
+                            took, sum(meanwhile.values()), f" ({top})" if top else "")
         app.working = False
         _indicate(app)
         try:
@@ -404,8 +417,12 @@ def run_move(app, source: Place, target: Place, build, *,
 
 def _hold(app, places: list[Place], make, reads: tuple = (),
           into: tuple | None = None, title: str = "") -> held.Change | None:
+    what = title or "a change"
     if _working(app):
+        timing.log.info("change asked while another is made, refused: %s", what)
         return None
+    timing.log.info("change started: %s (%d save%s)", what, len(places),
+                    "" if len(places) == 1 else "s")
     if mixes_platforms(app, places):
         messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app)
         return None

@@ -22,6 +22,7 @@ import logging
 import threading
 import time
 import tkinter as tk
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -238,6 +239,23 @@ class Quiet:
 _timing = {"threshold": SLOW_SECONDS, "logger": log}
 
 
+#: The handlers of the window run while a change is made (actions.change: the window keeps
+#: answering meanwhile), counted by name, innermost change last (:func:`counted`).
+_during: list[Counter] = []
+
+
+@contextmanager
+def counted() -> Iterator[Counter]:
+    """Count, by name, every handler of the window that runs inside the block (with
+    :func:`time_callbacks` in place): what the user did while a change was being made."""
+    seen: Counter = Counter()
+    _during.append(seen)
+    try:
+        yield seen
+    finally:
+        _during.remove(seen)
+
+
 def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log) -> None:
     """Log every handler of the window (a command, a binding, an ``after``) that took
     ``threshold`` seconds or more, by name. Put in place once per process; called again, it
@@ -250,6 +268,9 @@ def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log
 
     def timed(self, *args):
         start = time.perf_counter()
+        if _during:
+            func = getattr(self, "func", None)
+            _during[-1][getattr(func, "__qualname__", None) or repr(func)] += 1
         depth[0] += 1
         try:
             return real(self, *args)
