@@ -58,6 +58,11 @@ uv run --extra dev pytest -m slow -n 4 # the slow checks against real data
   `uv run python tools/hidden_desktop.py --check` shows that the hidden desktop works.
 - If you also work on NMS Save Vault, do not run its tests and these at the same time. Both
   apps share the vault state on your machine.
+- On a Mac, `tests/macos` is the macOS suite. It is collected on a Mac only. There it runs, with the
+  Mac's input (Command, the Mac's right-click), the tests of the main suite that are written
+  for Windows' input, and it leaves those originals out, with the few that test something only
+  Windows has (`tests/macos/conftest.py` lists them). Run the whole `tests` folder on a Mac,
+  not a single file of the main suite.
 
 ### Before a merge, and after
 
