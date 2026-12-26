@@ -58,6 +58,9 @@ uv run --extra dev pytest -m slow -n 4 # the slow checks against real data
   `uv run python tools/hidden_desktop.py --check` shows that the hidden desktop works.
 - If you also work on NMS Save Vault, do not run its tests and these at the same time. Both
   apps share the vault state on your machine.
+- The end-to-end scenarios drive the real window as a person would, on a sandbox
+  (`uv run --extra dev pytest -m e2e tests/e2e`). They and the checks done by hand are in
+  [docs/manual-test-suite.md](docs/manual-test-suite.md).
 
 ### Before a merge, and after
 
