@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -60,20 +62,92 @@ def made_up(tmp_path, monkeypatch):
     return saves
 
 
-def start(**kw) -> subprocess.Popen:
-    return subprocess.Popen(command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            env=dict(os.environ), **kw)
+class Run:
+    """The program started, its output kept in a file: a launcher that runs the app as its
+    child (the macOS kit's, since 0.1.5) leaves the app holding a pipe after the launcher
+    ends, and reading the pipe to its end then never returned."""
 
-
-def stop(proc: subprocess.Popen) -> str:
-    if proc.poll() is None:
-        proc.terminate()
+    def __init__(self, out_path: Path):
+        self.out_path = out_path
+        out = out_path.open("wb")
         try:
-            proc.wait(15)
+            # its own process group: the launcher and the app it runs are stopped together
+            extra = {} if os.name == "nt" else {"start_new_session": True}
+            self.proc = subprocess.Popen(command(), stdout=out, stderr=subprocess.STDOUT,
+                                         env=dict(os.environ), **extra)
+        finally:
+            out.close()
+
+    @property
+    def pid(self) -> int:
+        return self.proc.pid
+
+    def poll(self):
+        return self.proc.poll()
+
+    def wait(self, seconds):
+        return self.proc.wait(seconds)
+
+    def _signal(self, sig) -> None:
+        try:
+            if os.name == "nt":
+                self.proc.kill() if sig == "kill" else self.proc.terminate()
+            else:
+                os.killpg(self.proc.pid, signal.SIGKILL if sig == "kill" else signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def stop(self) -> str:
+        """Everything it started ended; what it printed."""
+        self._signal("term")
+        try:
+            self.proc.wait(15)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(5)
-    return proc.stdout.read().decode("utf-8", "replace") if proc.stdout else ""
+            self._signal("kill")
+            self.proc.wait(5)
+        if os.name != "nt":                         # the app, if it outlived the launcher
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and _group_alive(self.proc.pid):
+                time.sleep(0.2)
+            self._signal("kill")
+        return self.out_path.read_text(encoding="utf-8", errors="replace")
+
+
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def start(tmp_path: Path) -> Run:
+    return Run(tmp_path / "program-output.txt")
+
+
+def stop(run: Run) -> str:
+    return run.stop()
+
+
+def _ended(run: Run, seconds: float) -> int | None:
+    """The app's exit code: the program's own, or the one the macOS kit's launcher logs (since
+    0.1.5 it then shows a dialog and waits for it: the launcher itself does not end)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if run.poll() is not None:
+            return run.poll()
+        ended = re.findall(r" ended: (-?\d+)$", _launch_log(), re.M)
+        if ended:
+            return int(ended[-1])
+        time.sleep(0.3)
+    return None
+
+
+def _launch_log() -> str:
+    """What the macOS kit's launcher (since 0.1.5) kept of the app's errors, in the temp user
+    folder (tests/conftest.py)."""
+    log = Path.home() / "Library" / "Logs" / "NMS Savecraft" / "launch.log"
+    return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
 
 
 def test_m00_the_app_opens_its_window_and_writes_nothing(made_up, tmp_path):
@@ -82,7 +156,7 @@ def test_m00_the_app_opens_its_window_and_writes_nothing(made_up, tmp_path):
     if oswindows.windows_of({os.getpid()}) is None:
         pytest.skip("no way to list another program's windows on this system")
     before = digest(made_up)
-    proc = start()
+    proc = start(tmp_path)
     try:
         deadline, found = time.monotonic() + 60, []
         while time.monotonic() < deadline and proc.poll() is None:
@@ -106,6 +180,7 @@ def test_m00_the_app_opens_its_window_and_writes_nothing(made_up, tmp_path):
     assert not log.is_file() or not log.read_text(encoding="utf-8").strip(), log.read_text(
         encoding="utf-8")
     assert "Traceback" not in out, out[-2000:]
+    assert "Traceback" not in _launch_log(), _launch_log()[-2000:]
 
 
 @pytest.mark.parametrize("what", ["no copies named", "copies missing"])
@@ -119,11 +194,12 @@ def test_m00b_a_test_vault_without_save_copies_never_opens(tmp_path, monkeypatch
         monkeypatch.setenv("NMSSAVECRAFT_TEST_SAVES", str(tmp_path / "nothing here"))
     else:
         monkeypatch.delenv("NMSSAVECRAFT_TEST_SAVES", raising=False)
-    proc = start()
+    proc = start(tmp_path)
     try:
-        code = proc.wait(60)
+        code = _ended(proc, 60)
     finally:
         out = stop(proc)
-    assert code != 0
-    if not os.environ.get(APP_ENV):     # a windowed kit launcher has no output to read
-        assert "NMSSAVECRAFT_TEST_SAVES" in out, out[-2000:]
+    assert code is not None and code != 0, "it did not end within a minute"
+    said = out + _launch_log()
+    if not os.environ.get(APP_ENV) or "NMSSAVECRAFT_TEST_SAVES" in said:
+        assert "NMSSAVECRAFT_TEST_SAVES" in said, said[-2000:]
