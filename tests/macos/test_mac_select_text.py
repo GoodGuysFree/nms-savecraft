@@ -12,7 +12,8 @@ from .mac import adapts, again
 
 globals().update(again(main))
 adapts(main, "test_a_list_s_own_menu_ends_with_copy_text",
-       "test_a_list_with_no_menu_of_its_own_gets_one_of_copy_text")
+       "test_a_list_with_no_menu_of_its_own_gets_one_of_copy_text",
+       "test_another_menu_later_is_not_a_list_s")
 _menus, _list, _labels, _clip, TAB = main._menus, main._list, main._labels, main._clip, main.TAB
 
 
@@ -55,3 +56,16 @@ def test_a_list_with_no_menu_of_its_own_gets_one_of_copy_text(root, monkeypatch)
                         rootx=10, rooty=10)
     tree.update()
     assert len(shown) == 1                          # past the rows: none
+
+
+def test_another_menu_later_is_not_a_list_s(root, monkeypatch):
+    _menus(monkeypatch)
+    tree, (long, _short) = _list(root)
+    # a page that shows nothing and stops it: on the Mac's right-click
+    tree.bind(widgets.right_buttons(tree)[0], lambda e: "break")
+    _right_click(tree, long)
+    root.update()
+    other = tk.Menu(root, tearoff=False)
+    other.add_command(label="Card action")
+    widgets.popup(other, 0, 0)
+    assert _labels(other) == ["Card action"]

@@ -61,8 +61,9 @@ uv run --extra dev pytest -m slow -n 4 # the slow checks against real data
 - On a Mac, `tests/macos` is the macOS suite. It is collected on a Mac only. There it runs, with the
   Mac's input (Command, the Mac's right-click), the tests of the main suite that are written
   for Windows' input, and it leaves those originals out, with the few that test something only
-  Windows has (`tests/macos/conftest.py` lists them). Run the whole `tests` folder on a Mac,
-  not a single file of the main suite.
+  Windows has (`tests/macos/conftest.py` lists them). `tools/affected_tests.py` lists
+  `tests/macos` with the test files that have a Mac side there; a main-suite file run by itself
+  on a Mac needs `tests/macos` beside it.
 
 ### Before a merge, and after
 

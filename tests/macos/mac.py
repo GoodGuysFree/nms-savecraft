@@ -9,6 +9,10 @@ from nms_savecraft.gui.widgets import MODIFIER_BITS, right_buttons
 
 from ..test_gui import fire as windows_fire
 from . import conftest
+# the modules that define the main suite's Ctrl bit, loaded now: a test that imports it as it
+# runs (``from .test_inventory_paste import CTRL``) gets the Mac's when _mac_input has put it
+# there, whichever tests were collected
+from .. import test_clipboard_show_me, test_inventory_paste  # noqa: F401, E402
 
 #: The bit of the key that picks several in the main suite's made-up events (Windows' Ctrl),
 #: and a Mac's (Command).

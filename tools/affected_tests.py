@@ -8,7 +8,9 @@ when the change needs the full suite. So ``pytest $(python tools/affected_tests.
 ``--files a b ...`` takes the changed paths instead of git (for a check by hand).
 
 A changed module of ``src/nms_savecraft`` maps to the tests that import or name it, and to the
-tests of the modules that import it (one level). A changed test file maps to itself and the
+tests of the modules that import it (one level). The macOS suite, ``tests/macos``, comes too
+when a test file listed has a Mac version there or a test its conftest leaves out on a Mac
+(collected on a Mac only, it is what makes that file pass there), and for any change in it. A changed test file maps to itself and the
 tests that import it. A file named in a test (by its file name) maps to those tests; other
 Markdown needs no test. The full suite: ``tests/conftest.py``, ``pyproject.toml``, ``uv.lock``,
 ``packaging/``, ``tools/``, any ``__init__.py``, and anything else it cannot map.
@@ -29,6 +31,8 @@ FULL_FILES = {"tests/conftest.py", "pyproject.toml", "uv.lock", ".python-version
 FULL_DIRS = ("packaging/", "tools/")
 #: folders whose files a test reads by globbing, not by name
 DIR_TESTS = {"changes.d/": "tests/test_changelog.py"}
+#: The macOS suite: a folder, listed whole (tests/macos/conftest.py).
+MACOS = "tests/macos"
 
 
 def changed_files(base: str, root: Path = ROOT) -> list[str]:
@@ -105,8 +109,40 @@ def _local_imports(path: Path) -> set[str]:
     return out
 
 
+def _needs_macos(picked: list[str], root: Path) -> bool:
+    """Whether a test file of ``picked`` has a Mac version in the macOS suite, or a test its
+    conftest names (left out on a Mac)."""
+    folder = root / MACOS
+    if not folder.is_dir():
+        return False
+    conftest = folder / "conftest.py"
+    named = conftest.read_text(encoding="utf-8", errors="replace") if conftest.is_file() else ""
+    for rel in picked:
+        name = Path(rel).name
+        if (folder / f"test_mac_{name[len('test_'):]}").is_file() or f"tests/{name}::" in named:
+            return True
+    return False
+
+
 def affected(files: list[str], root: Path = ROOT) -> list[str]:
-    """The test files (repo-relative, sorted) ``files`` need, or ``[FULL]``."""
+    """The test files (repo-relative, sorted) ``files`` need, with the macOS suite's folder
+    where it has a Mac side of them (:func:`_needs_macos`), or ``[FULL]``."""
+    if not files:
+        return []
+    if any(Path(f).parts[:2] == tuple(MACOS.split("/")) and Path(f).name == "__init__.py"
+           for f in files):
+        return [FULL]
+    macos = any(Path(f).parts[:2] == tuple(MACOS.split("/")) for f in files)
+    files = [f for f in files if Path(f).parts[:2] != tuple(MACOS.split("/"))]
+    out = _affected(files, root)
+    if out == [FULL]:
+        return out
+    if macos or _needs_macos(out, root):
+        out = sorted([*out, MACOS])
+    return out
+
+
+def _affected(files: list[str], root: Path) -> list[str]:
     if not files:
         return []
     modules = _modules(root)

@@ -72,6 +72,24 @@ def test_what_everything_rests_on_means_the_full_suite(tmp_path):
         assert tool.affected(["src/nms_savecraft/songs.py", path], root) == [tool.FULL], path
 
 
+def test_the_macos_suite_comes_with_the_tests_it_has_a_mac_side_of(tmp_path):
+    root = _repo(tmp_path)
+    for rel, text in {"tests/macos/__init__.py": "", "tests/macos/mac.py": "",
+                      "tests/macos/conftest.py": 'LEFT = {"tests/test_pages.py::test_x"}\n',
+                      "tests/macos/test_mac_songs.py": "from .. import test_songs\n"}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    # a Mac version of a test listed, or a test the Mac leaves out: the whole macOS folder
+    assert tool.affected(["tests/test_songs.py"], root) == ["tests/macos", "tests/test_songs.py"]
+    assert tool.affected(["src/nms_savecraft/gui/pages.py"], root) == [
+        "tests/macos", "tests/test_pages.py"]
+    # neither: not
+    assert tool.affected(["tests/test_share.py"], root) == ["tests/test_share.py"]
+    # a change in the macOS suite: the folder; its __init__.py: everything
+    assert tool.affected(["tests/macos/mac.py"], root) == ["tests/macos"]
+    assert tool.affected(["tests/macos/__init__.py"], root) == [tool.FULL]
+
+
 def test_the_branch_s_diff_is_read_from_git(tmp_path):
     root = _repo(tmp_path / "repo")
 
