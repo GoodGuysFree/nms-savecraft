@@ -1,0 +1,3 @@
+- Inventory slot changes are made faster, and logged.
+  - Repairing or damaging a slot, setting an amount, and moving or putting in stacks now make again only what such a change can change of what the window shows of the save (its stacks, its assets' states, and the egg check when an egg's item is in it), not all of it: about a quarter less time per change on a save with many bases and inventories.
+  - timings.log now says when a change starts, when one is refused because another is being made, how long each of its steps took, how long the window waited for it and how many of the window's handlers ran meanwhile.

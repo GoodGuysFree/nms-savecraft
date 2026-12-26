@@ -16,7 +16,7 @@ import os
 import tempfile
 import time
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from nms_save_vault.core import api
@@ -391,17 +391,10 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
     ``inventories``: its inventories when they were found already."""
     inventories = api.inventories_of(root) if inventories is None else inventories
     every = inventories                 # the egg check reads them all, from one walk
-    # the cut Hovercraft is never listed (exocraft.never_owned), nor what it holds; nor, in a
-    # game that owns no freighter, the freighter's starting inventories and the starter frigate
     none = freighter.without(root)
-    inventories = [i for i in inventories if not exocraft.never_owned(i.owner, i.index)
-                   and not freighter.hides_inventory(i, none)]
-    stacks = tuple((inv.context, inv.owner, inv.index, inv.field, s.number, s.item, s.kind,
-                    s.amount, s.max_amount, s.x, s.y)
-                   for inv in inventories for s in inv.slots)
-    assets = tuple((a, api.state_of(root, a)) for a in api.assets_of(root)
-                   if not exocraft.never_owned(a.kind, a.index)
-                   and not freighter.hides_asset(a, none))
+    inventories = _listed(inventories, none)
+    stacks = _stacks(inventories)
+    assets = _assets(root, none)
     _save, contexts = api.contexts_of(root)
     galaxy = {}
     for name, ctx in contexts.items():
@@ -418,6 +411,48 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
                  construction.splits(root), beacon_rows(root), _where_now(root),
                  stats_of(root, [a for a, _state in assets]), systems_of(root), room_of(root),
                  chests_of(root, inventories), purple_of(root))
+
+
+def _listed(inventories: list, none) -> list:
+    """The inventories the window lists: the cut Hovercraft is never listed
+    (exocraft.never_owned), nor what it holds; nor, in a game that owns no freighter
+    (``none``: freighter.without), the freighter's starting inventories and the starter
+    frigate."""
+    return [i for i in inventories if not exocraft.never_owned(i.owner, i.index)
+            and not freighter.hides_inventory(i, none)]
+
+
+def _stacks(inventories: list) -> tuple:
+    return tuple((inv.context, inv.owner, inv.index, inv.field, s.number, s.item, s.kind,
+                  s.amount, s.max_amount, s.x, s.y)
+                 for inv in inventories for s in inv.slots)
+
+
+def _assets(root: dict, none) -> tuple:
+    """Each asset the window lists with its state (api.state_of: a digest of its content, its
+    inventories with it); ``none``: freighter.without."""
+    return tuple((a, api.state_of(root, a)) for a in api.assets_of(root)
+                 if not exocraft.never_owned(a.kind, a.index)
+                 and not freighter.hides_asset(a, none))
+
+
+def slot_facts(before: Facts, root: dict, inventories: list | None = None, *,
+               eggs: bool = True) -> Facts:
+    """:func:`root_facts` of ``root`` after a change of inventory slots alone (a slot
+    repaired, an amount, stacks moved or put in, cells opened), made from ``before``, the
+    facts of the save just before it: only what such a change can change is made again, its
+    stacks, its assets' states (a digest of each asset's content, its inventories with it,
+    wherever they are kept: some tens of milliseconds) and its egg check when ``eggs`` (an
+    egg's item in the slots changed). The rest (bases, systems, looks, stats, names...) reads
+    no slot of a listed inventory; a change of an exocraft's slots is not one of these (its
+    state reads them: exocraft.states)."""
+    inventories = api.inventories_of(root) if inventories is None else inventories
+    none = freighter.without(root)
+    out = replace(before, stacks=_stacks(_listed(inventories, none)), assets=_assets(root, none))
+    if eggs:
+        from . import eggcheck
+        out = replace(out, eggs=eggcheck.to_rows(eggcheck.issues(root, inventories)))
+    return out
 
 
 def purple_of(root: dict) -> dict:

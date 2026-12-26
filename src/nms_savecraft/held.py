@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +30,7 @@ from pathlib import Path
 from nms_save_vault.core import api
 
 from .edits import EditError
-from .saveindex import Facts, Place, root_facts
+from .saveindex import Facts, Place, root_facts, slot_facts
 
 Mark = tuple                            # a readable path in one save: what a change touched
 
@@ -104,6 +106,75 @@ def shown_of(text: bytes) -> Shown:
 def _shown(root: dict, inventories=None) -> Shown:
     name = api.get(root, "CommonStateData", "SaveName")
     return root_facts(root, inventories), name if isinstance(name, str) else ""
+
+
+#: How long each step of making a change takes, in timings.log (gui.timing keeps the file).
+timing = logging.getLogger("nms_savecraft.timing")
+#: The lists of an inventory's slots themselves: a change inside these alone changes what the
+#: window shows of the save in its stacks only (saveindex.slot_facts).
+_SLOT_LISTS = ("Slots", "ValidSlotIndices", "SpecialSlots")
+
+
+def _path(edit) -> tuple:
+    """Where ``edit`` changes the save: a member added, by its own name."""
+    where = tuple(edit.where)
+    return where + (edit.name,) if isinstance(edit, api.AddMember) else where
+
+
+def _slots_only(edits: Iterable) -> bool:
+    """Whether every edit of ``edits`` is inside an inventory's slot lists (a list added, such
+    as a damaged slot's SpecialSlots, too), and none in an exocraft's (its state reads its
+    slots: exocraft.states)."""
+    edits = tuple(edits)
+    for edit in edits:
+        where = _path(edit)
+        at = next((i for i, step in enumerate(where) if step in _SLOT_LISTS), None)
+        if at is None or at == 0 or "VehicleOwnership" in where[:at]:
+            return False
+    return bool(edits)
+
+
+def _egg_ids(node: object) -> bool:
+    """Whether an egg's item (``^EGG<n>``) is anywhere in ``node`` (a slot, or a list of them)."""
+    todo = [node]
+    while todo:
+        here = todo.pop()
+        if isinstance(here, dict):
+            if any(isinstance(v, str) and v.startswith("^EGG") for v in here.values()):
+                return True
+            todo.extend(v for v in here.values() if isinstance(v, (dict, list)))
+        elif isinstance(here, list):
+            todo.extend(v for v in here if isinstance(v, (dict, list)))
+    return False
+
+
+def _eggs_in(edits: Iterable, before: dict | None, after: dict) -> bool:
+    """Whether an egg's item is in a slot ``edits`` change, as it was or as it is (with the
+    save before it unknown: yes, to be sure); the egg check is made again then."""
+    if before is None:
+        return True
+    for edit in edits:
+        where = _path(edit)
+        if b"EGG" in (getattr(edit, "raw", b"") or b""):
+            return True
+        at = next(i for i, step in enumerate(where) if step in _SLOT_LISTS)
+        slot = where[:at + 2]               # the slot itself (or the whole list)
+        for root in (before, after):
+            if _egg_ids(_node_at(root, slot)):
+                return True
+    return False
+
+
+def _node_at(root: dict, where: tuple):
+    node = root
+    for step in where:
+        try:
+            node = node[step] if isinstance(node, list) else api.get(node, step)
+        except (IndexError, TypeError):
+            return None
+        if node is None:
+            return None
+    return node
 
 
 #: The tests turn this on: a save shared by :meth:`Held.shared_root` that a reader changed
@@ -408,6 +479,7 @@ class Held:
         other saves it was built from (a copy's source); one with changes held ties it to
         them (:meth:`drop`). Raises :class:`EditError` for a change that cannot be made
         exactly or changes nothing, and for a move back the other way from one held."""
+        began = time.perf_counter()
         fresh = dict(fresh or {})
         texts: dict[Place, bytes] = {}
         before: dict[Place, bytes] = {}
@@ -440,6 +512,7 @@ class Held:
                             places, every) is None:
                 raise EditError("A move the other way between these saves is waiting. Apply "
                                 "the changes waiting first, then make this one.")
+        steps = {"apply": time.perf_counter() - began}
         touched = [(p, m) for p, edits in rows for m in _marks(edits)]
         shown, afters = {}, {}
         found: dict[int, list] = {}
@@ -450,8 +523,22 @@ class Held:
             return found[id(root)]
         if facts:
             for place, edits in rows:
+                at = time.perf_counter()
                 after = afters[place] = api.parse_text(texts[place])
-                shown[place] = _shown(after, inventories(after))
+                steps["parse"] = steps.get("parse", 0.0) + time.perf_counter() - at
+                at = time.perf_counter()
+                save = self._saves.get(place)
+                was = save.shown.get(len(save.texts)) if save is not None else None
+                if was is not None and _slots_only(edits):
+                    # slots alone: the facts before it, their stacks and states made again
+                    eggs = _eggs_in(edits, (roots or {}).get(place), after)
+                    shown[place] = (slot_facts(was[0], after, inventories(after), eggs=eggs),
+                                    was[1])
+                    steps["how"] = "slots, egg check" if eggs else "slots"
+                else:
+                    shown[place] = _shown(after, inventories(after))
+                    steps["how"] = "whole"
+                steps["facts"] = steps.get("facts", 0.0) + time.perf_counter() - at
                 touched += [(place, m) for m in _cells(edits, (roots or {}).get(place), after,
                                                         inventories)]
         tied = frozenset(p for p in reads if p in self._saves and p not in texts)
@@ -462,6 +549,10 @@ class Held:
                               lambda p=place: afters.get(p) or api.parse_text(texts[p])))
         change = Change(what, tuple(rows), tuple(dict.fromkeys(touched + list(marks))), tied,
                         carries, renumbers=renumbers, stores=tuple(stores))
+        timing.info("change made in %.2fs (patched and proved %.2fs, read again %.2fs, "
+                    "facts %s %.2fs): %s", time.perf_counter() - began, steps["apply"],
+                    steps.get("parse", 0.0), steps.get("how", "none"), steps.get("facts", 0.0),
+                    what)
         return Made(change, texts, {p: b for p, b in fresh.items() if p in texts}, shown,
                     {p: r for p, r in (roots or {}).items() if p in texts}, afters)
 
