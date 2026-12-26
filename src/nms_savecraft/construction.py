@@ -3,8 +3,8 @@ a save's own bases come to 21,000 (from 7.16 on, without the corvette workshop's
 21,000 base parts or more, and it counts everything the game counts.
 
 How the game counts (7.14; re-checked at every game update): its placement test sums the part
-counts of every base of the counted types and refuses at 21,000 or more, a number fixed in the
-game's program, not in its data. A base's part count is rebuilt on load from its objects:
+counts of every base of the counted types and refuses at 21,000 or more, a number not in the game's
+data. A base's part count is rebuilt on load from its objects:
 every object whose ``Timestamp`` is not 0, whatever it is (the base
 computer, wires and free parts too). Nothing in the save keeps the total.
 
@@ -12,7 +12,7 @@ From 7.16 on the game keeps two sums over the same bases and refuses at either: 
 part but the corvette workshop's build grid (``BIGGSCONNECTOR``, 169 in a draft), 25,000 for all
 of them with it. Up to 7.15 there is the one sum, the grid in it. A save is counted by the game
 version that wrote it; one that does not say is counted as a save of today's game.
-(From the game's program, 2026-12-19; not tried in the game.)
+(Not tried in the game.)
 """
 from __future__ import annotations
 

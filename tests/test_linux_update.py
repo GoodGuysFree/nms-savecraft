@@ -248,3 +248,15 @@ def test_a_folder_the_user_cannot_change_is_said(world):
         assert "cannot be changed" in posixswap.blocked(root)
     finally:
         (root / "_runtime").chmod(0o755)
+
+
+@linux
+def test_the_old_files_a_failed_update_kept_are_never_cleaned_away(tmp_path):
+    """Review 2 B1: the message names .update/old after a rollback that failed; the clean-up
+    at the next start must not delete them."""
+    work = tmp_path / posixswap.WORK
+    (work / "old" / "_runtime").mkdir(parents=True)
+    (work / posixswap.KEPT).write_text("", encoding="utf-8")
+    posixswap._preparing = False
+    posixswap.clean(tmp_path)
+    assert (work / "old" / "_runtime").is_dir()

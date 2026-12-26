@@ -250,7 +250,10 @@ def test_install_and_uninstall_name_the_same_program_folder_and_shortcut(name):
 def test_install_copies_the_whole_folder_with_the_icon_and_both_shortcuts():
     text = _bat("install.bat").decode("ascii")
     assert 'set "APPSRC=%~dp0"' in text                    # the kit folder it is in
-    assert '"%XCOPY%" "%APPSRC%" "%INSTALL_DIR%" /e /i /y /q' in text
+    # copied beside the old program first, then moved in (review 2 B7)
+    assert 'set "STAGE=%INSTALL_DIR%\\_new"' in text
+    assert '"%XCOPY%" "%APPSRC%" "%STAGE%" /e /i /y /q' in text
+    assert '"%XCOPY%" "%STAGE%" "%INSTALL_DIR%" /e /i /y /q' in text
     assert 'set "XCOPY=%SystemRoot%\\System32\\xcopy.exe"' in text
     assert 'set "ICON=%INSTALL_DIR%\\NMSSavecraft.ico"' in text
     assert "call :mklink Desktop" in text and "call :mklink Programs" in text
@@ -279,7 +282,9 @@ def test_uninstall_removes_only_the_program_folder_and_its_own_shortcuts(monkeyp
     text = _bat("uninstall.bat").decode("ascii")
     removed = re.findall(r'rmdir /s /q "([^"]+)"', text)
     assert removed and set(removed) == {"%INSTALL_DIR%"}
-    assert re.findall(r'del /f /q "([^"]+)"', text) == ["%INSTALL_DIR%\\%%~F"]
+    # and the marker file it put beside itself to know whether it runs from that folder
+    assert re.findall(r'del /f /q "([^"]+)"', text) == ["%INSTALL_DIR%\\%%~F",
+                                                         "%~dp0%HEREMARK%"]
     assert "set /p \"GO=" in text                          # it asks first
     # a same-named shortcut to another copy (one run from its own folder) stays
     assert "$t.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)" in text

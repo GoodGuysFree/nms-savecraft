@@ -1,4 +1,4 @@
-"""Fix a mission says what a step does to other missions (GGF 2026-12-24, response 109,
+"""Fix a mission says what a step does to other missions (GGF 2026-12-24,
 nmsdata 1.38.0 stages[].links): each step names the missions the log shows that it starts,
 finishes, cancels or lets go on; moving on past such a step says what is lost, and moving
 back (or Restart) says loudly which finished missions start again from their beginning.

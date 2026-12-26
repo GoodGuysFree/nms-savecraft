@@ -306,7 +306,7 @@ def own_file(name: str) -> bool:
         len(suffix) == 4 and suffix.startswith(".sc") and suffix[3].isalpha())
 
 
-#: How deep a file's values may nest (report 0.1.3.t1 F5): a save's are about 15 deep; a file
+#: How deep a file's values may nest: a save's are about 15 deep; a file
 #: nested far deeper is refused before any of the walks below meets Python's recursion limit.
 MAX_DEPTH = 100
 

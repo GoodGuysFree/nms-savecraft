@@ -1889,7 +1889,7 @@ def _mission_edit(chosen, data, make):
 def fix_mission(app, place: Place) -> held.Change | None:
     """Move a running mission of the save at ``place`` to another step, finish it, restart
     it, or run one of the game's own repairs again where the save shows a need for it (user
-    need 14, P35): chosen in the Fix a mission window, then held as any change, after the
+    need 14): chosen in the Fix a mission window, then held as any change, after the
     question the change asks."""
     from . import missionfix
     if _working(app) or not _ready(app, [place], title="Fix a mission"):
@@ -1908,13 +1908,22 @@ def fix_mission(app, place: Place) -> held.Change | None:
     running = [m for m in found if m.running and not missions_.why_not(root, m)
                and missions_.listed(m)]
     if not running and not fixes:
+        # the advice fits why (review 2 D3): a newer game's save waits for a newer Savecraft;
+        # an older one's renumbered missions come back once the game saves it again
+        refused = [missions_.why_not(root, m) for m in found
+                   if m.running and missions_.listed(m)]
+        if refused and all("newer game" in w for w in refused):
+            hint = (" This save is from a newer game than Savecraft's game data: a newer "
+                    "Savecraft will know its missions.")
+        elif refused and all("game update changed it" in w for w in refused):
+            hint = (" A game update numbered its running missions otherwise: load the save "
+                    "in the game, save once, then try again.")
+        else:
+            hint = ""
         messagebox.showinfo("Fix a mission",
-                            "Savecraft can change no mission of this save: none runs "
-                                   "that it may change, and it shows no need for any of the "
-                                   "game's own repairs (a save of another game version numbers "
-                                   "its missions otherwise: load and save it once in the game "
-                                   "version Savecraft has data for first).",
-                            parent=app)
+                            "Savecraft can change no mission of this save: none runs that it "
+                            "may change, and it shows no need for any of the game's own "
+                            "repairs." + hint, parent=app)
         return None
     notes = [missions_.tracking_note(root, data, c) for c, _l in missions_.CONTEXTS]
     what = missionfix.window(app, root, running, fixes, " ".join(n for n in notes if n))
@@ -3728,7 +3737,8 @@ def paste_many_saves(app, chosen: list, places: list) -> int:
     """The assets of a clipboard clip pasted into every save of ``places`` (the Saves page's
     Ctrl+V with several selected), each into the game it plays, as Ctrl+V on the Assets page
     pastes them into one (:func:`copy_many`, one held change an asset). A save that cannot
-    take them all is left out, and named with why after; how many were held."""
+    take them all is left out, saying why (refused at once, or named after); the status
+    counts only the saves that took them (review 2 C1). How many were held."""
     if _shown_old(app):
         return 0
     snap = app.snapshot
@@ -3740,13 +3750,16 @@ def paste_many_saves(app, chosen: list, places: list) -> int:
         why = target_why(app, place) or (blocked(place, game) if s is not None
                                          else "it cannot be read now")
         (left.append((place, game, why)) if why else fit.append((place, game)))
-    held_ = 0
+    held_ = took = 0
     for place, game in fit:
-        held_ += copy_many(app, chosen, into=(place, game), paste=True, batch=True)
+        n = copy_many(app, chosen, into=(place, game), paste=True, batch=True)
+        held_ += n
+        took += n > 0
+
     if left:
         messagebox.showinfo("Paste", "Left out:\n" + "\n".join(
             f"{_label(app, place, game)}: {why}" for place, game, why in left), parent=app)
-    app.set_status(f"{held_} pasted into {len(fit)} save{'s' if len(fit) != 1 else ''} "
+    app.set_status(f"{held_} pasted into {took} save{'s' if took != 1 else ''} "
                    f"(waiting: Apply All Changes writes them).")
     return held_
 
@@ -5983,8 +5996,9 @@ def copy_save_clip(app, place: Place):
     clip = save_clip(app, place)
     if clip is not None:
         app.clipboard.copy(clip)
-        app.set_status(f"Copied {clip.label}, from {clip.source}. Select saves on the Saves "
-                       "page and press Ctrl+V to paste it into them.")
+        app.set_status(f"Copied {clip.label}, from {clip.source}. "
+                       + (f"{clip.note} " if clip.note else "")
+                       + "Select saves on the Saves page and press Ctrl+V to paste it into them.")
     return clip
 
 
@@ -6025,13 +6039,18 @@ def paste_save_clip(app, clip, places: list[Place], title: str = SAVE_PASTE) -> 
             left.append((p, (no or "it cannot be changed now").rstrip(".")))
     store = app.held
     bases = {r.place: r.base_version for r in snap.saves}
+    try:
+        saveclip.check_clip(clip, data)     # once, not for each save (review 2 C3)
+    except edits.EditError as exc:
+        messagebox.showinfo(title, str(exc), parent=app)
+        return 0
 
     def check() -> list:
         out, accounts = [], {}
         for p in ok:
             try:
                 root = _root_now(app, store, p)
-                saveclip.paste(clip, root, data, bases.get(p))
+                saveclip.paste(clip, root, data, bases.get(p), checked=True)
             except edits.EditError as exc:
                 out.append((p, _left_words(str(exc)), False))
                 continue
@@ -6076,9 +6095,13 @@ def paste_save_clip(app, clip, places: list[Place], title: str = SAVE_PASTE) -> 
             parent=app, yes="Paste", no="Cancel"):
         return 0
     held_ = 0
+    source = getattr(clip, "place", None)
     for p in fits:
-        if run_edit(app, p, lambda r, p=p: _quiet(saveclip.paste(clip, r, data, bases.get(p))),
-                    title=title) is not None:
+        # made from the source as held, as every other paste: undo there reaches it (C2)
+        reads = (source,) if source is not None and source != p else ()
+        if run_edit(app, p, lambda r, p=p: _quiet(saveclip.paste(clip, r, data, bases.get(p),
+                                                                  checked=True)),
+                    reads=reads, title=title) is not None:
             held_ += 1
         else:
             left.append((p, "it was not changed"))

@@ -96,7 +96,7 @@ def test_an_icon_is_found_only_when_its_file_is_there(data):
 
 @pytest.mark.parametrize("fmt", [1, 2])
 def test_formats_1_and_2_are_read(tmp_path, fmt):
-    """Format 2 is 1 without the research notes (nmsdata 2.0.0, response 110)."""
+    """Format 2 is 1 without the research notes (nmsdata 2.0.0)."""
     root = build_root(tmp_path / "nmsdata")
     path = root / "sets" / "200" / "set.json"
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "format": fmt}),

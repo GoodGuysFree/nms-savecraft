@@ -153,47 +153,62 @@ def label(payload: dict, data: GameData | None) -> str:
 def copy_save(root: dict, data: GameData | None, source: str, base_version: int | None, *,
               place=None) -> clipboard.Clip:
     """The clip of the save ``root`` (its played part): every part it holds. ``source``: the
-    save's label. Raises ``EditError`` when it holds none, or a banner out of the game's
-    range."""
+    save's label. A banner out of the game's range stays behind, the title is copied all the
+    same (review 2 C4); raises ``EditError`` when nothing is left to copy."""
     payload = _parts_of(root)
     if not payload:
         raise EditError(f"This save has no {WHAT} chosen: there is nothing to copy.")
+    note = ""
     if "banner" in payload:
         why = banner_why(payload["banner"], data)
         if why:
-            raise EditError(f"Not copied: {why}.")
+            del payload["banner"]
+            if not payload:
+                raise EditError(f"Not copied: {why}.")
+            note = f"Its banner stays behind: {why}."    # said on copy (review 3 F9)
     context = travel.active_context(root)
     where = " (expedition)" if context == "expedition" else ""
     return clipboard.Clip(KIND, payload, label(payload, data), source + where,
-                          base_version=base_version, place=place)
+                          base_version=base_version, place=place, note=note)
+
+
+def check_clip(clip: clipboard.Clip, data: GameData | None) -> None:
+    """What ``paste`` refuses whatever the save: a clip of another kind, a title the game data
+    does not know, a banner out of the game's range. Checked once before pasting into several
+    saves (review 2 C3); ``EditError`` says why."""
+    if clip.kind != KIND or not isinstance(clip.payload, dict):
+        raise EditError("That cannot be pasted into a save.")
+    title = clip.payload.get("title")
+    if title is not None:
+        rid = str(title.get(titles.FIELD) or "").lstrip("^")
+        try:
+            known = data is not None and data.table(titles.TABLE).get(rid) is not None
+        except GameDataError:
+            known = False
+        if not known:
+            raise EditError("That title is not one the game knows.")
+    banner = clip.payload.get("banner")
+    if banner is not None:
+        why = banner_why(banner, data)
+        if why:
+            raise EditError(f"Not pasted: {why}.")
 
 
 def paste(clip: clipboard.Clip, root: dict, data: GameData | None,
-          target_base: int | None) -> Edit:
+          target_base: int | None, *, checked: bool = False) -> Edit:
     """The edit that gives the save ``root`` (its played part; of save version
     ``target_base``) every part of ``clip``. Raises ``EditError`` when the save has them all
     already, for a title the game data does not know or a banner out of the game's range
     (never written), and for a banner from or into a save of game 7.13 or older."""
-    if clip.kind != KIND or not isinstance(clip.payload, dict):
-        raise EditError("That cannot be pasted into a save.")
+    if not checked:                     # ``checked``: check_clip ran once for every save
+        check_clip(clip, data)
     where, psd = _played(root)
     changes = []
     for part in PARTS:
         values = clip.payload.get(part.key)
         if values is None:
             continue
-        if part.key == "title":
-            rid = str(values.get(titles.FIELD) or "").lstrip("^")
-            try:
-                known = data is not None and data.table(titles.TABLE).get(rid) is not None
-            except GameDataError:
-                known = False
-            if not known:
-                raise EditError("That title is not one the game knows.")
         if part.key == "banner":
-            why = banner_why(values, data)
-            if why:
-                raise EditError(f"Not pasted: {why}.")
             if not (clip.base_version and target_base and clip.base_version > OLD_ICONS
                     and target_base > OLD_ICONS):
                 raise EditError(f"Not pasted: {OLD_ICONS_WHY}.")

@@ -177,7 +177,7 @@ def game_data(settings: Settings) -> tuple[gamedata.GameData | None, str]:
 
 def release_words(base_version: int | None, data=None) -> str:
     """A save version's game release in a few characters ("7.16"), the same words on every
-    page (report 0.1.3.t1 RS1): the game data's ``rules.save_versions``, else the releases
+    page: the game data's ``rules.save_versions``, else the releases
     Savecraft knows, "newer than 7.16" past them, "before 7.00" before them; "" when not
     known."""
     if not base_version:

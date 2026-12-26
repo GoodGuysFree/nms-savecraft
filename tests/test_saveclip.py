@@ -132,8 +132,12 @@ def test_the_banner_s_three_fields_are_copied_and_pasted_with_the_title(tmp_path
     (banner(icon=True), "icon (True)")])
 def test_a_banner_out_of_the_game_s_range_is_never_copied_or_written(tmp_path, values, words):
     data = banner_data(tmp_path)
+    # with a title, the title is copied alone (review 2 C4); with nothing else, refused
+    kept = saveclip.copy_save(save(base=values), data, "Main", 4236)
+    assert "banner" not in kept.payload and "title" in kept.payload
+    alone = {k: v for k, v in values.items() if k != "BannerTitleId"}
     with pytest.raises(EditError, match=words.replace("(", r"\(").replace(")", r"\)")):
-        saveclip.copy_save(save(base=values), data, "Main", 4236)
+        saveclip.copy_save(save(base=alone), data, "Main", 4236)
     good = saveclip.copy_save(save(base=banner()), data, "Main", 4236)
     bad = clipboard.Clip(saveclip.KIND, {**good.payload, "banner": {
         k: v for k, v in values.items() if k != "BannerTitleId"}}, "x", "y", base_version=4236)
@@ -142,8 +146,12 @@ def test_a_banner_out_of_the_game_s_range_is_never_copied_or_written(tmp_path, v
 
 
 def test_without_the_icons_in_the_game_data_no_banner_is_copied(tmp_path):
+    data = data_root(tmp_path)
+    clip = saveclip.copy_save(save(base=banner()), data, "Main", 4236)
+    assert "banner" not in clip.payload and "title" in clip.payload     # the title alone
     with pytest.raises(EditError, match="does not say which banner icons"):
-        saveclip.copy_save(save(base=banner()), data_root(tmp_path), "Main", 4236)
+        saveclip.copy_save(save(base={k: v for k, v in banner().items()
+                                      if k != "BannerTitleId"}), data, "Main", 4236)
 
 
 @pytest.mark.parametrize("source, target", [(4233, 4236), (4236, 4233), (4236, None)])
@@ -164,3 +172,9 @@ def test_a_gated_icon_is_locked_where_neither_the_save_nor_its_account_holds_its
     assert saveclip.icon_locked(clip, save(), data, None) is None       # account not read
     free = saveclip.copy_save(save(base=banner(icon=2)), data, "Main", 4236)
     assert saveclip.icon_locked(free, save(), data, set()) is False
+
+
+def test_a_banner_left_behind_is_said(tmp_path):
+    """Review 3 F9: the copy says the banner stayed behind, and why."""
+    clip = saveclip.copy_save(save(base=banner(icon=79)), banner_data(tmp_path), "Main", 4236)
+    assert clip.note.startswith("Its banner stays behind: ") and "icon (79)" in clip.note

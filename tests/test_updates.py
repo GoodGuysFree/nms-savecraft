@@ -258,5 +258,5 @@ def test_notes_that_cannot_be_reached_are_an_error(monkeypatch):
                                  "https://github.com/someone/else/releases/x", None, 7,
                                  "https://github.com/GoodGuysFree/nms-savecraft/releases/x\" onclick"])
 def test_a_page_not_of_savecrafts_releases_is_never_opened(url):
-    """Report 0.1.3.t1 F7: the browser opens Savecraft's own releases page instead."""
+    """The browser opens Savecraft's own releases page instead."""
     assert updates.release_page(url) == updates.RELEASES_PAGE

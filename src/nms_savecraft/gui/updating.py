@@ -246,18 +246,28 @@ def _leave(app) -> None:
 
 def _download(app, release):
     """Fetch and check the release behind a progress bar; ``None`` on any failure (said)."""
+    earlier = getattr(app, "update_worker", None)
+    if earlier is not None and earlier.is_alive():
+        # Esc closed its window, not its download: a second one would share its folder
+        messagebox.showinfo("Install update", "The download you stopped is still finishing. "
+                            "Try Install update again in a moment.", parent=app)
+        return None
     box: dict = {}
 
     def report(done_bytes: int, total: int) -> None:
         box["progress"] = (done_bytes, total)
 
+    def stage(step: str, done: int, total: int) -> None:
+        box["stage"] = (step, done, total)
+
     def worker() -> None:
         try:
-            box["staged"] = updates.prepare(release, progress=report)
+            box["staged"] = updates.prepare(release, progress=report, stage=stage)
         except Exception as exc:  # noqa: BLE001 - said on the window's thread below
             box["error"] = exc
 
     thread = threading.Thread(target=worker, daemon=True)
+    app.update_worker = thread
     thread.start()
     win = bar = label = None
     try:
@@ -268,17 +278,17 @@ def _download(app, release):
                 app.set_status(f"Version {release.version} was not installed.")
                 return None
             got, total = box.get("progress", (0, 0))
+            if total and got >= total:          # downloaded: the steps after it, said one by one
+                measured = _show_step(bar, label, release.version, box.get("stage"), measured)
+                app.update()
+                time.sleep(0.05)
+                continue
             if total:
                 if not measured:
                     bar.stop()
                     bar.configure(mode="determinate")
                     measured = True
                 bar.configure(maximum=total, value=got)
-                if got >= total:                # unpacked or put together: some seconds
-                    label.configure(text=f"Downloaded; now checking version {release.version}.")
-                    app.update()
-                    time.sleep(0.05)
-                    continue
                 # more than was said: the update kits did not do, and the whole kit is coming
                 whole = release.kits and total > release.download_size
                 label.configure(
@@ -305,6 +315,42 @@ def _download(app, release):
                              parent=app)
         return None
     return box.get("staged")
+
+
+_STEPS = {
+    updates.STEP_CHECK_DOWNLOAD: "Checking that the download is the file GitHub has",
+    updates.STEP_INSTALLED: "Finding the installed files that did not change",
+    updates.STEP_ASSEMBLE: "Putting version {v} together",
+    updates.STEP_UNPACK: "Unpacking version {v}",
+    updates.STEP_SIGNATURE: "Checking the signature of version {v}",
+    updates.STEP_TRY: "Trying version {v} on this computer",
+}
+
+
+def step_text(version: str, step: tuple | None) -> str:
+    """What the wait window says after the download: the step under way, with its count."""
+    name, done, total = step or (updates.STEP_CHECK_DOWNLOAD, 0, 0)
+    text = _STEPS.get(name, "Checking version {v}").format(v=version)
+    if total:
+        return f"Downloaded.\n{text}: {done:,} of {total:,} files"
+    return f"Downloaded.\n{text}..."
+
+
+def _show_step(bar, label, version: str, step: tuple | None, measured: bool) -> bool:
+    """Show ``step`` (``prepare``'s stage): a filling bar when it is counted, else a moving
+    one. Returns whether the bar is now a filling one."""
+    label.configure(text=step_text(version, step))
+    total = step[2] if step else 0
+    if total:
+        if not measured:
+            bar.stop()
+            bar.configure(mode="determinate")
+        bar.configure(maximum=total, value=step[1])
+        return True
+    if measured:
+        bar.configure(mode="indeterminate", value=0)
+        bar.start(12)
+    return False
 
 
 def _progress(app, version: str):

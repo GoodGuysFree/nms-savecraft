@@ -110,15 +110,20 @@ def system_name(root: dict, data, galaxy: int, system: tuple) -> str | None:
     return gen.system(ua) if gen is not None else None
 
 
-def planet_name(root: dict, data, galaxy: int, system: tuple, planet: int) -> str | None:
-    """The name the save gave the planet, else the game's from its discovery's seed; None when
-    the save has no discovery of it."""
-    record = _discovered(root, "Planet", _ua(galaxy, system, planet))
-    if record is None:
-        return None
+def planet_name(root: dict, data, galaxy: int, system: tuple, planet: int,
+                elsewhere: dict | None = None) -> str | None:
+    """The name the save gave the planet, else the one ``elsewhere`` holds for it (the names
+    given in the player's other saves, saveindex.given_planet_names), else the game's from its
+    discovery's seed; None when none of them can be told."""
+    ua = _ua(galaxy, system, planet)
+    record = _discovered(root, "Planet", ua)
     given = _given(record)
     if given:
         return given
+    if elsewhere and elsewhere.get(ua):
+        return elsewhere[ua]
+    if record is None:
+        return None
     seeds = api.get(record, "DD", "VP")
     seed = _num(seeds[0]) if isinstance(seeds, list) and seeds else None
     gen = _gen(data)

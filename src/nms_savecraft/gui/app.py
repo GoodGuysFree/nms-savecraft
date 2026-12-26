@@ -384,12 +384,14 @@ class App(tk.Tk):
         from .pages_inventory import InventoriesPage
         from .pages_items import ItemsPage
         from .pages_multitools import MultitoolsPage
+        from .pages_optimize import OptimizePage
         from .pages_other import ChangesPage, HistoryPage, SavesPage, SettingsPage
         from .pages_outfits import OutfitsPage
         from .pages_problems import ProblemsPage
         from .pages_rewards import RewardsPage
         from .pages_shipslots import ShipSlotsPage
         from .pages_storage import StoragePage
+        from .pages_terrain import TerrainPage
         self.page_defs = [("assets", "Assets", AssetsPage), ("items", "Find items", ItemsPage),
                           ("inventories", "Inventories", InventoriesPage),
                           ("storage", "Storage", StoragePage),
@@ -400,6 +402,8 @@ class App(tk.Tk):
                           # "Eggs/Companions"
                           ("companions", "Eggs/Companions", CompanionsPage),
                           ("rewards", "Unlocks", RewardsPage),
+                          ("terrain", "Terrain", TerrainPage),
+                          ("optimize", "Optimize", OptimizePage),
                           ("saves", "Saves", SavesPage), ("history", "History", HistoryPage),
                           ("problems", "Problems", ProblemsPage),
                           ("changes", "Changes", ChangesPage),
@@ -532,6 +536,28 @@ class App(tk.Tk):
         for k, b in self.nav_buttons.items():
             back = self.p["nav_sel"] if k == self.current else self.p["nav_bg"]
             b.configure(background=back, highlightbackground=back)  # no ring without the keys
+        self._mark_pending()
+
+    def mark_pending(self, key: str, what: str) -> None:
+        """Page ``key`` has choices ticked that are no change yet (``what`` says them; "" for
+        none): its name in the page list bold and coloured, and closing asks first (GGF
+        2026-12-26: "make sure people don't forget to press it")."""
+        pending = self.__dict__.setdefault("pending_pages", {})
+        if what:
+            pending[key] = what
+        else:
+            pending.pop(key, None)
+        self._mark_pending()
+
+    def _mark_pending(self) -> None:
+        pending = getattr(self, "pending_pages", {})
+        for k, b in getattr(self, "nav_buttons", {}).items():
+            on = k in pending
+            try:
+                b.configure(font=self.f["nav_pending" if on else "nav"],
+                            foreground=self.p["warn" if on else "fg"])
+            except (KeyError, tk.TclError):
+                pass
 
     def _nav_step(self, key: str, step: int) -> str:
         """Up or Down in the page list: the keyboard to the page above or below (not shown
@@ -1003,6 +1029,15 @@ class App(tk.Tk):
                 self._close_due = True
                 self.after(500, self._close_again)
             return
+        pending = getattr(self, "pending_pages", {})
+        if pending:
+            lines = "\n".join(f"\N{BULLET} {what}" for what in pending.values())
+            if not messagebox.askyesno(
+                    "Close Savecraft",
+                    f"Some choices are ticked but were never made into changes:\n\n{lines}"
+                    f"\n\nClose anyway? Those ticks are lost.", parent=self,
+                    yes="Close anyway", no="Keep working"):
+                return
         if self.held:
             n = len(self.held)
             answer = messagebox.askyesnocancel(
@@ -1038,6 +1073,10 @@ class App(tk.Tk):
         refit_texts()                   # a cut cell's "…" at the new size
         theme.zoom(self, self.f, self._sizes, self.zoom_percent)
         self._fit_nav()
+        for page in self.pages.values():        # pages that size their columns to the text
+            hook = getattr(page, "on_zoom", None)
+            if hook is not None:
+                self.after_idle(hook)
         self.set_status(f"Text size {self.zoom_percent}% (Ctrl and + or -; Ctrl and 0 as it was)")
         return "break"
 
@@ -1647,7 +1686,7 @@ def with_vault(title: str, vault: Path | None, saves: Path | None = None) -> str
 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
-    config.private_app_dir()            # this user's only (report 0.1.3.t1 F10)
+    config.private_app_dir()            # this user's only
     timing.keep(config.app_dir())       # timings.log: how long a change takes
     from . import errorlog              # errors.log: every error, for a bug report
     errorlog.keep(config.app_dir())

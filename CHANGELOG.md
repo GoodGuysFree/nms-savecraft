@@ -3,6 +3,36 @@
 What changed in each release of NMS Savecraft, the newest first. Savecraft shows the same on
 its Changelog page, and the first time a new version starts it shows what's new.
 
+## 0.1.6 - 2026-12-26
+
+- A (?) marks everything that explains itself.
+  - Every label, button and column with a tooltip now shows a small (?) after its name: point
+    at it to read what it means.
+  - A page new in an update shows its tip once, even when page tips are turned off. Settings
+    has a Show page tips switch to turn them back on.
+- A new Optimize page: what fills a save, and what can go.
+  - A bar shows a save's size split into what fills it: your bases, other players' bases the game keeps, missions, planet stats, terrain edits, an ended expedition part, discoveries. Point at a block for its name and size.
+  - Base parts against the game's limit of 21,000, with the claimed space stations and their parts. In the game, Manage Station > Delete Base frees all of a station's parts and the station stays claimed for your alliance.
+  - Remove duplicates takes away parts that sit exactly on another copy of the same part; the first copy of each stays.
+  - Remove expedition part... removes the expedition part the game keeps after an expedition started from the main game has ended, once its end rewards are collected. It lists what the part holds and asks whether you have copied what you wanted to the main game first.
+- A Terrain page: free room for terrain edits.
+  - New Terrain page: how full a save's store of ground changes is (base areas, edits in base areas,
+    terrain edits, terrain areas), for the main game and an expedition part, and whether new
+    base parts still flatten the ground (the game stops at 128 base areas).
+  - Tick what to free: repeated terrain edits, base areas left by deleted bases, merged base
+    areas, digs far from your bases, repacked terrain areas, digs near your bases kept for
+    good. The effect is counted before anything is written; all ticked rows wait in Changes
+    as one change.
+  - Other players' bases a save keeps can be removed together with the terrain copied from
+    them; the game downloads both again, clean, on your next visit online.
+  - A planet shows the name you gave it in any of your saves, also when this save has none.
+  - Changes ticked but not yet turned into a change with Optimize make the page's name bold
+    in the page list, and closing Savecraft asks first.
+- Install update shows each step after the download.
+  - After the download, the wait window no longer sits on "now checking". It says what is
+    happening: checking the download, finding the files that did not change, putting the new
+    version together (counted file by file), and checking its signature.
+
 ## 0.1.5 - 2026-12-25
 
 - Unlocks: an expedition's milestone items can be learned.
@@ -84,9 +114,8 @@ its Changelog page, and the first time a new version starts it shows what's new.
     paste into, it looks as before.
 - Base parts counted as game version 7.16 counts them.
   - From 7.16 on, the corvette workshop's hidden build grid no longer counts toward the
-    21,000 base parts limit, so a save with a workshop draft shows fewer parts. This comes
-    from the game's program; it has not been tried in the game. Saves from older game versions
-    are counted as before.
+    21,000 base parts limit, so a save with a workshop draft shows fewer parts. This has not
+    been tried in the game yet. Saves from older game versions are counted as before.
 - Get expedition things back into the main game.
   - In History, Get it back into the save now asks, for something from an expedition, whether
     it goes into the main game or the expedition the save is on now. Before, it was refused

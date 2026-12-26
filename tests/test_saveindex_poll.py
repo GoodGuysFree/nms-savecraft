@@ -1,5 +1,5 @@
-"""The window's 4-second poll looks for the live save folders at most once a minute (report
-0.1.3.t1 F1: on a Mac the core's look could take seconds and froze the window)."""
+"""The window's 4-second poll looks for the live save folders at most once a minute (on a
+Mac the core's look could take seconds and froze the window)."""
 from __future__ import annotations
 
 from pathlib import Path

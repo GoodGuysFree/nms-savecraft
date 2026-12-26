@@ -86,7 +86,7 @@ def rot_key(m) -> tuple[str, float]:
     return ",".join(str(cols[c][r]) for r in range(3) for c in range(3)), scale
 
 
-#: Most parts and canvas pixels a picture is drawn from (report 0.1.3.t1 F6): a real corvette
+#: Most parts and canvas pixels a picture is drawn from: a real corvette
 #: has a few hundred parts at most and fits a few thousand pixels a side; a save past either
 #: (damaged or made up) gets no picture rather than minutes of drawing or all the memory.
 MAX_PARTS = 2000

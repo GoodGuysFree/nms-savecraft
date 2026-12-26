@@ -126,27 +126,35 @@ class _File:
     size: int
 
 
+#: Names Windows takes for a device whatever follows them (CON, NUL.txt, COM1...).
+_DEVICES = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)")
+
+
 def safe(path) -> bool:
     """A plain relative path: nothing that could write outside the folder, or name a stream
     or a device."""
     if not isinstance(path, str) or not path or re.search(r'[\\:*?"<>|\x00-\x1f]', path):
         return False
     return all(part not in ("", ".", "..") and part == part.rstrip(". ")
-               for part in path.split("/"))
+               and not _DEVICES.match(part) for part in path.split("/"))
 
 
-def link_stays_inside(path: str, target) -> bool:
-    """Whether a link at ``path`` leads to somewhere in the kit."""
+def link_stays_inside(path: str, target, links=frozenset()) -> bool:
+    """Whether a link at ``path`` leads to somewhere in the kit, by its text alone: never
+    through another of the kit's ``links`` (one link through another could lead out)."""
     if not isinstance(target, str) or not target or target.startswith("/") or "\0" in target:
         return False
     at = path.split("/")[:-1]
-    for part in target.split("/"):
+    parts = [p for p in target.split("/") if p not in ("", ".")]
+    for n, part in enumerate(parts):
         if part == "..":
             if not at:
                 return False
             at.pop()
-        elif part not in ("", "."):
+        else:
             at.append(part)
+            if n < len(parts) - 1 and "/".join(at) in links:
+                return False                # it goes on through another link
     return True
 
 
@@ -178,9 +186,11 @@ def _read_manifest(archive: zipfile.ZipFile, kit: Kit) -> _List:
         seen.add(key)
     programs = list(data.get("programs") or ())
     links = [(path, target) for path, target in data.get("links") or ()]
+    named = frozenset(path for path, _target in links)
     for path, target in links:
         # nothing may be under a link: a file there would be written to where it leads
-        if windows or not safe(path) or path in seen or not link_stays_inside(path, target):
+        if windows or not safe(path) or path in seen \
+                or not link_stays_inside(path, target, named - {path}):
             raise updates.UpdateInstallError(f"{kit.name} lists a link it should not: {path}")
         seen.add(path)
     linked = {path for path, _ in links}
@@ -201,27 +211,34 @@ def _hash(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _installed(install_dir: Path, files: list[_File]) -> dict[str, Path]:
+def _installed(install_dir: Path, files: list[_File], stage=None) -> dict[str, Path]:
     """The installed files whose content the new version holds, by SHA-256. Only files of a
     size it needs are read, and only in folders a kit has: the install folder may hold the
-    user's own."""
+    user's own. ``stage(done, total)`` counts the files read."""
     sizes = {f.size for f in files}
     wanted = {f.sha256 for f in files}
     folders = {f.path.split("/")[0].lower() for f in files if "/" in f.path}
-    found: dict[str, Path] = {}
+    candidates: list[Path] = []
     for where, dirs, names in os.walk(install_dir):
         if Path(where) == install_dir:
             dirs[:] = [d for d in dirs if d.lower() in folders]
         for name in names:
             path = Path(where) / name
             try:
-                if path.stat().st_size not in sizes:
-                    continue
-                digest = _hash(path)
+                if path.stat().st_size in sizes:
+                    candidates.append(path)
             except OSError:
                 continue                    # not readable: as if it were not there
-            if digest in wanted:
-                found.setdefault(digest, path)
+    found: dict[str, Path] = {}
+    for n, path in enumerate(candidates):
+        if stage and n % 25 == 0:
+            stage(n, len(candidates))
+        try:
+            digest = _hash(path)
+        except OSError:
+            continue
+        if digest in wanted:
+            found.setdefault(digest, path)
     return found
 
 
@@ -240,9 +257,14 @@ def _put(source, dest: Path, want: _File) -> None:
         raise updates.UpdateInstallError(f"{want.path} is not the file the new version has")
 
 
-def build(kits: tuple[Kit, ...], install_dir: Path, work: Path, progress=None) -> Path:
+def build(kits: tuple[Kit, ...], install_dir: Path, work: Path, progress=None,
+          stage=None) -> Path:
     """Download ``kits`` and put the new version together in ``work``; its app folder. Raises
-    on anything missing or different from the newest kit's list."""
+    on anything missing or different from the newest kit's list. ``stage(step, done, total)``
+    says what happens after a download (``updates.STEP_*``; total 0: not counted)."""
+    def step(name: str, done: int = 0, all_: int = 0) -> None:
+        if stage:
+            stage(name, done, all_)
     install_dir, work = Path(install_dir), Path(work)
     app_dir = work / "unpacked" / updates.APP_FOLDER
     total, before = sum(k.size for k in kits), 0
@@ -260,13 +282,15 @@ def build(kits: tuple[Kit, ...], install_dir: Path, work: Path, progress=None) -
                     progress(start + done, total)
             path = updates.download(kit.url, work / f"kit{n}.update", progress=report)
             before += kit.size
+            step(updates.STEP_CHECK_DOWNLOAD)
             if path.stat().st_size != kit.size or _hash(path) != kit.sha256:
                 raise updates.UpdateInstallError(f"{kit.name} did not arrive as GitHub has it")
             archive = zipfile.ZipFile(path)
             archives.append(archive)
             if n == 0:
                 new = _read_manifest(archive, kit)
-                have = _installed(install_dir, new.files)
+                have = _installed(install_dir, new.files,
+                                  lambda d, t: step(updates.STEP_INSTALLED, d, t))
                 missing = {f.sha256 for f in new.files} - set(have)
             for name in archive.namelist():
                 digest = name.removeprefix("files/")
@@ -278,7 +302,9 @@ def build(kits: tuple[Kit, ...], install_dir: Path, work: Path, progress=None) -
         if missing:
             raise updates.UpdateInstallError(f"{len(missing)} files of the new version are "
                                              "neither installed nor in the update kits")
-        for f in new.files:
+        for n, f in enumerate(new.files):
+            if n % 25 == 0:
+                step(updates.STEP_ASSEMBLE, n, len(new.files))
             dest = app_dir.joinpath(*PurePosixPath(f.path).parts)
             if f.sha256 in inside:
                 archive, name = inside[f.sha256]

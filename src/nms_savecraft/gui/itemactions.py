@@ -21,7 +21,7 @@ from .. import (authentication, clipboard, copies, edits, goto, multitools, pres
 from .. import inventory_edits as ie
 from . import messagebox
 from . import actions
-from .widgets import centre_over, closes_on_escape, place_tip, px, scrolled_tree
+from .widgets import centre_over, closes_on_escape, place_tip, px, scrolled_tree, show_mark
 
 #: Kinds whose inventories the Inventories page shows, by the owner name it lists them under.
 INVENTORY_OWNERS = {"ship": "ship", "corvette": "ship", "multitool": "multitool",
@@ -174,10 +174,13 @@ def fill_menu(menu: tk.Menu, groups: list[list[Action]], read_only: bool) -> Non
             add(menu, action, read_only)
 
 
-def tip(widget: tk.Misc, text: str) -> None:
+def tip(widget: tk.Misc, text: str, *, mark: bool = True) -> None:
     """``text`` beside ``widget`` while the mouse is over it ("" for none): why a greyed button
-    is greyed. Called again, the words change."""
+    is greyed. Called again, the words change. ``mark``: the "(?)" after its text while it
+    has words (not on a "?" button, which is one)."""
     widget.tip_text = text
+    if mark:
+        show_mark(widget, bool(text))               # "(?)" while it has words to show
     if getattr(widget, "_tip_bound", False):
         return
     widget._tip_bound = True

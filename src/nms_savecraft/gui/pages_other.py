@@ -629,6 +629,21 @@ class SettingsPage(ttk.Frame):
         # wrapped short of Clear beside it: a long cache folder pushed the button out of sight
         wrap_to(self.cache_note, self, pad=edges + self.clear_btn.winfo_reqwidth() + px(self, 8))
 
+        # page tips: on again here too, not only through a page's "?" (GGF 2026-12-26)
+        help_box = ttk.LabelFrame(body, text="Help", padding=10)
+        help_box.pack(fill="x", pady=(10, 0))
+        self.page_tips = tk.BooleanVar(value=not s.page_tips_hidden)
+        ttk.Checkbutton(help_box, text="Show page tips: how to use a page, the first time you "
+                                       "open it", variable=self.page_tips,
+                        command=self._toggle_tips).pack(anchor="w")
+        tips_note = ttk.Label(help_box, text="Each page's ? button, at its top right, shows "
+                                             "its tip again. A page new in an update shows "
+                                             "its tip once, even with tips off.",
+                              style="Muted.TLabel",
+                              wraplength=800, justify="left")
+        tips_note.pack(anchor="w", pady=(6, 0))
+        wrap_to(tips_note, self, pad=edges)
+
         # a newer Savecraft, as NMS Save Vault checks for its own
         newer = ttk.LabelFrame(body, text="Newer versions", padding=10)
         newer.pack(fill="x", pady=(10, 0))
@@ -679,8 +694,20 @@ class SettingsPage(ttk.Frame):
                                 f"The folder could not be opened: {actions.why(exc)}",
                                 parent=self)
 
+    def _toggle_tips(self) -> None:
+        """Page tips on: every page's tip comes once more on its next visit; off: as the tip's
+        own "Don't show page tips again"."""
+        from . import pagehelp
+        if self.page_tips.get():
+            self.app.keep_settings(replace(self.app.settings, page_tips_hidden="",
+                                           page_tips_seen=""))
+        else:
+            self.app.keep_settings(replace(self.app.settings,
+                                           page_tips_hidden=pagehelp.hide_value()))
+
     def on_show(self) -> None:
         self.update_check.set(self.app.settings.update_check == updates.ON)
+        self.page_tips.set(not self.app.settings.page_tips_hidden)
         self._show_vault()
 
     def _show_vault(self) -> None:

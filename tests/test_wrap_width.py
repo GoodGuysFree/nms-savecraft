@@ -158,7 +158,7 @@ def test_the_settings_page_s_notes_take_the_page_s_width(app):  # noqa: F811
     page.on_snapshot(app.snapshot)
     notes = [w for w in _all(page) if isinstance(w, ttk.Label)
              and str(w.cget("style")) == "Muted.TLabel"]
-    assert len(notes) == 4                  # the vault's too
+    assert len(notes) == 5                  # the vault's too, and the page tips'
     _wide(page, 1600)
     assert all(1500 <= _wrap(n) <= 1600 for n in notes)
     _wide(page, 700)

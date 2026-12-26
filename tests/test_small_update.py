@@ -252,6 +252,39 @@ def test_progress_counts_all_the_kits(world):
     assert [d for d, _ in seen] == sorted(d for d, _ in seen)
 
 
+def _steps(world, release=None) -> list[tuple[str, int, int]]:
+    seen: list[tuple[str, int, int]] = []
+    world.prepare(release, stage=lambda step, done, total: seen.append((step, done, total)))
+    return seen
+
+
+def _order(seen) -> list[str]:
+    names: list[str] = []
+    for step, _, _ in seen:
+        if not names or names[-1] != step:
+            names.append(step)
+    return names
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows way: the signature is checked")
+def test_the_steps_after_the_download_are_said_one_by_one(world):
+    seen = _steps(world)
+    assert _order(seen) == [updates.STEP_CHECK_DOWNLOAD, updates.STEP_INSTALLED,
+                            updates.STEP_CHECK_DOWNLOAD, updates.STEP_ASSEMBLE,
+                            updates.STEP_SIGNATURE]
+    counted = [(d, t) for s, d, t in seen if s in (updates.STEP_INSTALLED, updates.STEP_ASSEMBLE)]
+    assert counted and all(0 <= d < t for d, t in counted)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows way: the zip is unpacked file by file")
+def test_the_whole_zip_counts_the_files_it_unpacks(world):
+    from dataclasses import replace
+    seen = _steps(world, replace(world.release(), kits=()))
+    assert _order(seen) == [updates.STEP_CHECK_DOWNLOAD, updates.STEP_UNPACK,
+                            updates.STEP_SIGNATURE]
+    assert all(0 <= d < t for s, d, t in seen if s == updates.STEP_UNPACK)
+
+
 def test_an_older_kit_nothing_needs_is_not_downloaded(world):
     _lay(world.install, {"_runtime/new3": b"came in 0.1.3"})
     assert _read(world.prepare().app_dir) == V4

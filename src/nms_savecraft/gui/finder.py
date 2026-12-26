@@ -46,7 +46,8 @@ class Spot:
 PAGE_NAMES = {"assets": "Assets", "items": "Find items", "inventories": "Inventories",
               "storage": "Storage", "outfits": "Outfits", "shipslots": "Ship slots",
               "multitools": "Multi-tools", "companions": "Eggs/Companions",
-              "rewards": "Unlocks", "saves": "Saves", "history": "History",
+              "rewards": "Unlocks", "terrain": "Terrain", "optimize": "Optimize",
+              "saves": "Saves", "history": "History",
               "problems": "Problems", "changes": "Changes", "settings": "Settings", "credits": "Credits",
               "changelog": "Changelog", "": "The window"}
 

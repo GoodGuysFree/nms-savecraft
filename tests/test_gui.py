@@ -2845,7 +2845,7 @@ class _Versions:
 
 @pytest.mark.parametrize("base", [4221, 4213, 4236, 9999])
 def test_the_saves_page_and_the_pick_lists_name_a_version_alike(tmp_path, monkeypatch, base):
-    """Report 0.1.3.t1 RS1: 'before 7.03' on the Saves page, 'before 7.00' / '6.45.1' where a
+    """'before 7.03' on the Saves page, 'before 7.00' / '6.45.1' where a
     save is picked."""
     monkeypatch.setattr(loader, "_newest_data", lambda root, build: _Versions())
     assert loader.release_of(build_root(tmp_path / "d"), base) == \

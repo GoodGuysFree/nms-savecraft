@@ -1,4 +1,4 @@
-"""Fix a mission as the log shows it (P35, GGF 2026-12-23): the missions named as the game's
+"""Fix a mission as the log shows it (GGF 2026-12-23): the missions named as the game's
 log names them (title, subtitle, current objective; a settlement's name filled in), their steps
 grouped by objective, each done, now or still to do, with what it gives; Move mission here,
 with "Move anyway" past a marker a later step waits for; and only the game's own repairs the

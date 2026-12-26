@@ -301,7 +301,7 @@ def _put(path: Path, data: bytes) -> None:
     backup never takes half a file). Raises OSError."""
     part = path.with_name(path.name + PART)
     try:
-        # this user's only on Linux and macOS (report 0.1.3.t1 F10); Windows ignores the mode
+        # this user's only on Linux and macOS; Windows ignores the mode
         fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
                      0o600)
         with os.fdopen(fd, "wb") as f:

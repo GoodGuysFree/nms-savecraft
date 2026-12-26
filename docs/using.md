@@ -52,6 +52,8 @@ Savecraft edits your No Man's Sky saves on this computer: ships, inventories, ba
 | Multi-tools | The multi-tools a save carries, and the ones in its multi-tool rack. |
 | Eggs/Companions | A save's companions, its battle team and its eggs. |
 | Unlocks | Rewards, recipes, words, glyphs and titles to unlock or learn. |
+| Terrain | How full a save's store of ground changes is, and what Savecraft can free in it. |
+| Optimize | What fills a save, and what can go: its size, base parts, duplicate parts, an ended expedition. |
 | Saves | Each save: rename it, set currencies, travel, fix missions and more. |
 | History | Earlier versions of a save. Compare them and get things back. |
 | Problems | Problems Savecraft finds in your saves, with a fix where it has one. |
@@ -226,6 +228,25 @@ These are on the asset's card and its right-click menu.
 - **Legacy base parts** are the old Wood, Concrete and Metal parts the game no longer gives out.
 - **Titles**: right-click one for **Use as this save's title**.
 - **Unlock purple systems** lets the save shown reach purple stars, as on the Saves page.
+
+## Terrain
+
+- Choose a save, and **Main game** or **Expedition part**: each has its own store of ground changes, with its own limits.
+- **Base areas**: new base parts flatten the ground only while fewer than 128 are in use and they hold fewer than 23,000 edits (tested in game). The band at the top says how close the part is.
+- **Terrain edits** and **terrain areas**: the game keeps at most 30,000 edits in 256 areas. When it is full, it drops the least used digs outside base areas each time it saves.
+- Tick what to free, or **Tick recommended** (the three changes that change no ground). The line under the table counts the effect before anything is written. **Add ticked to Changes** holds all of them as one change, run in a fixed order, until **Apply All Changes**.
+- **Clear digs far from your bases** clears ground changes more than 200 u from every base of yours: those digs grow back. **Keep digs near your bases for good** makes digs within 50 u of your bases base areas, only while the total stays under 128.
+- **Other players' bases**: bases you visited, kept in the save with the terrain the game copied from them. **Remove ticked bases with their terrain...** removes both together, never one without the other; the game downloads them again, clean, the next time you visit online.
+- **By planet** lists each planet's bases, base areas and terrain edits.
+
+## Optimize
+
+- Select a save at the top. The bar shows its size, split into what fills it: your bases, other players' bases the game keeps, missions, planet stats, terrain edits, an ended expedition part, discoveries and everything else. Point at a block for its name and size.
+- **Base parts** counts what the game counts toward its limit of 21,000 in the part of the save it loads. **Claimed space stations** lists each station with its parts. In the game, Manage Station > Delete Base frees all of a station's parts, and the station stays claimed for your alliance. Savecraft never removes a station.
+- **Remove duplicates** takes away parts that sit exactly on another copy of the same part, in the same place and turned the same way. The first copy of each stays.
+- **Remove expedition part...** removes the expedition part the game keeps in a main save after the expedition ended. It is offered only when the game loads the main game, the expedition is over and its end rewards are collected. It first lists what the part holds (ships, multi-tools, companions, eggs, frigates, bases, storage) and asks whether you have copied what you wanted: on the Assets page, right-click something and choose **Copy to the main game**. Account expedition rewards are kept; anything left inside the expedition is lost.
+- **Go there** opens Ship slots, where **Clear draft...** and the designs no ship uses are.
+- Each removal waits in **Changes** until you apply it, like any other change.
 
 ## Saves
 

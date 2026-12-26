@@ -94,6 +94,8 @@ def fonts(root: tk.Misc) -> dict[str, tkfont.Font]:
         "bold": tkfont.Font(root, family=family, size=size, weight="bold"),
         "small": tkfont.Font(root, family=family, size=max(7, size - 1)),
         "nav": tkfont.Font(root, family=family, size=size + 1),
+        # a page with choices ticked that are no change yet (GGF 2026-12-26)
+        "nav_pending": tkfont.Font(root, family=family, size=size + 1, weight="bold"),
         "slot": tkfont.Font(root, family=family, size=max(7, size - 1)),
         # what a change not applied yet takes out
         "strike": tkfont.Font(root, family=family, size=size, overstrike=True),
@@ -273,6 +275,12 @@ def apply(root: tk.Misc, name: str) -> dict:
     style.configure("Warn.TLabel", foreground=p["warn"])
     style.configure("Ok.TLabel", foreground=p["ok"])
     style.configure("Later.TLabel", background=p["later_bg"], foreground=p["warn"], padding=(8, 4))
+    # the Terrain page's band when all is fine, or over the game's limit, and its meters' words
+    style.configure("LaterOk.TLabel", background=p["diff_add"], foreground=p["ok"], padding=(8, 4))
+    style.configure("LaterDanger.TLabel", background=p["diff_del"], foreground=p["danger"],
+                    padding=(8, 4))
+    for name, key in (("CardOk", "ok"), ("CardWarn", "warn"), ("CardDanger", "danger")):
+        style.configure(f"{name}.TLabel", background=p["card"], foreground=p[key])
     style.configure("Update.TFrame", background=p["update_bg"])
     style.configure("Update.TLabel", background=p["update_bg"],
                     foreground=readable_on(p["update_bg"]))

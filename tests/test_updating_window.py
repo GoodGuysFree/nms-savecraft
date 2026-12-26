@@ -233,6 +233,51 @@ def test_an_install_hands_over_and_closes(app, monkeypatch):
     assert launched == [staged] and closed == [app]
 
 
+def test_the_wait_window_says_each_step_after_the_download(app, monkeypatch):
+    """GGF 2026-12-25: "Downloaded; now checking" sat there with nothing moving."""
+    import threading
+    from nms_savecraft.gui import updating
+    monkeypatch.setattr(updates, "can_install", lambda release=None: (True, ""))
+    monkeypatch.setattr(updating.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(updates, "launch", lambda s: None)
+    monkeypatch.setattr(updating, "_leave", lambda a: None)
+    shown: list = []
+    seen = threading.Event()
+    real = updating._show_step
+
+    def show(bar, label, version, step, measured):
+        got = real(bar, label, version, step, measured)
+        shown.append((label.cget("text"), str(bar.cget("mode")), step))
+        if step and step[0] == updates.STEP_SIGNATURE:
+            seen.set()
+        return got
+
+    def prepare(release, progress=None, stage=None, **k):
+        progress(10, 10)
+        stage(updates.STEP_ASSEMBLE, 50, 200)
+        stage(updates.STEP_SIGNATURE, 0, 0)
+        assert seen.wait(10)
+        return object()
+
+    monkeypatch.setattr(updating, "_show_step", show)
+    monkeypatch.setattr(updates, "prepare", prepare)
+    updating.show_bar(app, NEWER)
+    updating.install(app)
+    texts = [t for t, _, _ in shown]
+    assert "Downloaded.\nChecking the signature of version 9.9.9..." in texts
+    assert shown[-1][1] == "indeterminate"
+
+
+def test_the_step_text_counts_the_files_when_it_can():
+    from nms_savecraft.gui.updating import step_text
+    assert step_text("0.1.6", (updates.STEP_ASSEMBLE, 1200, 2400)) == \
+        "Downloaded.\nPutting version 0.1.6 together: 1,200 of 2,400 files"
+    assert step_text("0.1.6", None) == \
+        "Downloaded.\nChecking that the download is the file GitHub has..."
+    assert step_text("0.1.6", (updates.STEP_TRY, 0, 0)) == \
+        "Downloaded.\nTrying version 0.1.6 on this computer..."
+
+
 def _downloads_then(app, monkeypatch, meanwhile):
     """An install whose download, while it runs, lets ``meanwhile(app)`` happen."""
     from nms_savecraft.gui import updating
@@ -520,3 +565,24 @@ def test_the_question_says_the_small_size_when_only_changes_are_downloaded(app, 
         updating.install(app)
     assert "(about 160 MB)" in asked[0] and "that changed" not in asked[0]
     assert "(about 0.7 MB)" in asked[1] and "Only the files that changed" in asked[1]
+
+
+def test_a_second_install_waits_for_the_download_esc_left_running(app, monkeypatch):
+    """Review 2 B4: Esc closes the window, not the download; a second Install would share its
+    work folder, so it is refused until that download ends."""
+    import threading
+    from nms_savecraft.gui import updating
+    said: list = []
+    monkeypatch.setattr(updating.messagebox, "showinfo", lambda *a, **k: said.append(a[1]))
+    gate = threading.Event()
+    running = threading.Thread(target=gate.wait, daemon=True)
+    running.start()
+    app.update_worker = running
+    fetched: list = []
+    monkeypatch.setattr(updates, "prepare", lambda *a, **k: fetched.append(1))
+    try:
+        assert updating._download(app, NEWER) is None
+        assert fetched == [] and "still finishing" in said[0]
+    finally:
+        gate.set()
+        running.join(5)

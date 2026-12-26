@@ -399,13 +399,28 @@ def stage_test(args, root: Path = ROOT) -> int:
 
 # --- fresh ---------------------------------------------------------------------------------------
 
+def remove_tree(where: Path) -> None:
+    """``shutil.rmtree`` that also removes read-only files, as git leaves some in a clone's
+    .git (``objects/info/commit-graphs``): without it the fresh stage stopped on the last
+    run's clone with a PermissionError."""
+    import stat
+
+    def again(func, path, _exc):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(where, onexc=again)
+    else:                                   # pragma: no cover - 3.11 and older
+        shutil.rmtree(where, onerror=again)
+
+
 def stage_fresh(args, root: Path = ROOT, *, locked: bool = True) -> int:
     # beside this checkout, not in the temp folder: the suite's write guard lets a test write
     # anywhere under the temp folder, so user folders made there cannot be guarded (its own
     # tests of that guard fail)
     where = Path(args.where or root.parent / f"{root.name}-fresh")
     if where.exists() and any(where.iterdir()):
-        shutil.rmtree(where)
+        remove_tree(where)
     where.mkdir(parents=True, exist_ok=True)
     vault_repo = Path(args.vault_repo or root.parent / "NMSVault")
     if not git("rev-parse", "-q", "--verify", f"refs/tags/{args.core_tag}", root=vault_repo,

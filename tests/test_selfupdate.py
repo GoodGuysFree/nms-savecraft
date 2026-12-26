@@ -327,7 +327,7 @@ def test_a_download_that_is_not_the_promised_version_is_refused(staged, monkeypa
 
 @pytest.mark.parametrize("digest", ["0" * 64, ""])
 def test_a_download_that_is_not_the_file_github_has_is_refused(staged, digest):
-    """Report 0.1.3.t1 F3: the whole zip is checked against GitHub's SHA-256, not only the
+    """The whole zip is checked against GitHub's SHA-256, not only the
     launcher's signature; a release with no digest is not installed either."""
     release, install, work = staged
     with pytest.raises(updates.UpdateInstallError, match="not the file GitHub has"):
@@ -852,6 +852,10 @@ def test_clean_temp_removes_old_work_but_keeps_this_run_and_recent_logs(tmp_path
     mine.mkdir()
     unrelated = tmp_path / "something-else"
     unrelated.mkdir()
+    hour_ago = time.time() - 3600           # not another copy's update running now
+    for path in (old_dir, old_script, fresh_log):
+        os.utime(path, (hour_ago, hour_ago))
+    monkeypatch.setattr(updates, "_alive", lambda pid: False)
 
     updates.clean_temp(pid=999)
 
@@ -866,6 +870,9 @@ def test_clean_temp_eventually_takes_the_logs_too(tmp_path, monkeypatch):
     monkeypatch.setattr(updates.tempfile, "gettempdir", lambda: str(tmp_path))
     stale = tmp_path / f"{updates.TEMP_PREFIX}111.log"
     stale.write_text("old news", encoding="utf-8")
+    hour_ago = time.time() - 3600
+    os.utime(stale, (hour_ago, hour_ago))
+    monkeypatch.setattr(updates, "_alive", lambda pid: False)
     updates.clean_temp(pid=999, keep_logs_for=-1)
     assert not stale.exists()
 
@@ -876,3 +883,22 @@ def test_clean_temp_survives_an_unreadable_temp_dir(monkeypatch):
 
     monkeypatch.setattr(updates.Path, "glob", boom)
     updates.clean_temp(pid=1)  # must not raise
+
+
+def test_clean_temp_leaves_another_copy_s_update_that_may_be_running(tmp_path, monkeypatch):
+    """Review 2 B8: a copy whose process runs, or whose update changed lately (its script
+    may be swapping now), keeps its folder and script."""
+    monkeypatch.setattr(updates.tempfile, "gettempdir", lambda: str(tmp_path))
+    hour_ago = time.time() - 3600
+    running = tmp_path / f"{updates.TEMP_PREFIX}222"
+    running.mkdir()
+    os.utime(running, (hour_ago, hour_ago))
+    fresh = tmp_path / f"{updates.TEMP_PREFIX}333.cmd"
+    fresh.write_text("@echo off", encoding="utf-8")
+    monkeypatch.setattr(updates, "_alive", lambda pid: pid == 222)
+    updates.clean_temp(pid=999)
+    assert running.exists() and fresh.exists()
+
+
+def test_this_process_is_alive_and_pid_zero_is_not():
+    assert updates._alive(os.getpid()) and not updates._alive(0)

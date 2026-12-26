@@ -56,6 +56,7 @@ class Clip:
     # design), ("asset", place, context, kind, index, key) or ("inventories", place, context,
     # owner, index, field, cells); None: nowhere to go back to
     origin: tuple | None = field(default=None, compare=False)
+    note: str = field(default="", compare=False)    # what was left out of it, said on copy
 
 
 def readiness(clip: Clip, data_root) -> str | None:

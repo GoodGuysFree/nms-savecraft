@@ -14,7 +14,7 @@ from pathlib import Path
 from . import modnames
 
 FORMAT = 2
-#: The formats read: 2 is 1 without the research notes (nmsdata 2.0.0, response 110: only
+#: The formats read: 2 is 1 without the research notes (nmsdata 2.0.0: only
 #: fields removed, rules.save_versions.confidence added; nothing here reads what went).
 FORMATS = (1, 2)
 

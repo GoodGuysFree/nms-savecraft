@@ -59,3 +59,14 @@ Left as is for 0.1.0:
 - **After the vault moves to another folder, changes made before the move cannot be undone
   from the Changes page.** Every version of every save is still in the moved vault: NMS Save
   Vault can restore any of them.
+
+Left as is for 0.1.6:
+
+- **Installing an older zip over a newer copy asks nothing.** install.bat copies whatever zip
+  it comes in; one older than the copy already installed (after Install update moved it on)
+  replaces it without a question. Your saves and settings are not touched.
+- **Fix a mission says nothing of a mission a game update renumbered.** When a step would
+  start or finish such a mission, its state is not known, so that mission is left out of the
+  step's warnings instead of being named.
+- **On the Terrain page, Clear digs far from your bases has not been checked in the game.**
+  The other five changes have been.

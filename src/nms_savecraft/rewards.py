@@ -226,7 +226,7 @@ class Reward:
     # save of the account
     account: bool = field(default=False, compare=False)
     # on an expedition, an id its milestones name or its missions test: listed, and learned
-    # only after the strongest warning (GGF 2026-12-25, in place of P41's hiding it)
+    # only after the strongest warning (GGF 2026-12-25, in place of hiding it)
     milestone: bool = field(default=False, compare=False)
 
     @property

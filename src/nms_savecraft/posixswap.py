@@ -20,6 +20,7 @@ from pathlib import Path
 
 WORK = ".update"
 RESULT = "result"
+KEPT = "kept"                   # a failed update left the old files there (its message says so)
 
 #: ``$1`` the install folder, ``$2`` the launcher, then the names to put in place. Its input is
 #: a pipe only Savecraft holds open: it ends when Savecraft has closed. Its output is no
@@ -56,6 +57,7 @@ undo() {
     done
     if [ -n "$bad" ] || ! [ -d _runtime ]; then
         log "ERROR: the previous version could not be put back"
+        : >"$work/kept"
         echo "The update failed, and some of the previous program files could not be put back. They are kept in $old. Your saves and settings were not touched. Download the release again and extract it to a new folder." >"$work/result"
     else
         echo "The update could not be installed. The previous version was put back, and nothing else was changed." >"$work/result"
@@ -103,6 +105,12 @@ def _open(root: Path) -> int:
     return _lock
 
 
+def shared(root: Path) -> bool:
+    """Take the folder's shared lock; False while an update's script holds it alone (it is
+    putting the new version in place: this window must not run from the folder now)."""
+    return _flock(_open(root), "shared")
+
+
 def alone(root: Path, keep: bool = False) -> bool:
     """Whether no other Savecraft runs from ``root``. ``keep``: hold the folder alone from now
     on (the hand-over), else share it again."""
@@ -123,6 +131,13 @@ def begin(root: Path) -> Path:
             shutil.rmtree(work)
         work.mkdir(mode=0o700)
     return work
+
+
+def done() -> None:
+    """The update being prepared is ready or failed: clean-ups may run again."""
+    global _preparing
+    with _work:
+        _preparing = False
 
 
 def blocked(root: Path) -> str:
@@ -151,7 +166,9 @@ def clean(root: Path) -> None:
     try:
         with _work:
             work = root / WORK
-            if not _preparing and work.is_dir() and not (work / RESULT).exists() and alone(root):
+            # "kept": a failed update's old files, which its message names: never removed
+            if not _preparing and work.is_dir() and not (work / RESULT).exists() \
+                    and not (work / KEPT).exists() and alone(root):
                 shutil.rmtree(work, ignore_errors=True)
     except OSError:
         pass

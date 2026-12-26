@@ -79,7 +79,7 @@ def test_the_tick_turns_every_page_s_tip_off(app, tips_on, monkeypatch):
     win.hide.set(True)
     win.ok.invoke()
     assert not win.winfo_exists()
-    assert app.settings.page_tips_hidden == "1"
+    assert app.settings.page_tips_hidden == pagehelp.hide_value()
     assert not any(pagehelp.due(app, k) for k in pagehelp.TIPS)
     for key in ("inventories", "shipslots", "problems"):
         app.show(key)
@@ -321,3 +321,53 @@ def test_the_settings_keep_the_tips_seen_and_hidden():
     config.save(config.Settings(page_tips_seen="assets,saves", page_tips_hidden="1"))
     kept = config.load()
     assert (kept.page_tips_seen, kept.page_tips_hidden) == ("assets,saves", "1")
+
+
+def test_a_page_added_after_the_tips_were_turned_off_shows_its_tip_once(app, tips_on,
+                                                                         monkeypatch):
+    """GGF 2026-12-26: "show the new page tips once" - tips turned off before 0.1.6 ("1")
+    still let Terrain and Optimize show theirs, once; the older pages stay quiet."""
+    monkeypatch.setattr(app, "settings", replace(app.settings, page_tips_hidden="1"))
+    for key in ("inventories", "terrain", "optimize", "terrain"):
+        app.show(key)
+        pump(app, lambda k=key: k in tips_on, seconds=3)    # a page reading its save waits
+    assert tips_on == ["terrain", "optimize"]
+
+
+def test_turned_off_now_a_page_added_later_still_shows_once(app, tips_on, monkeypatch):
+    monkeypatch.setattr(app, "settings", replace(
+        app.settings, page_tips_hidden="assets,inventories"))   # kept before "terrain" came
+    assert pagehelp.due(app, "terrain") and not pagehelp.due(app, "inventories")
+
+
+def test_settings_turns_the_page_tips_back_on(app, tips_on, monkeypatch):
+    monkeypatch.setattr(app, "settings", replace(app.settings, page_tips_hidden="1",
+                                                 page_tips_seen="assets"))
+    page = app.show("settings")
+    page.on_show()
+    assert not page.page_tips.get()
+    page.page_tips.set(True)
+    page._toggle_tips()
+    assert app.settings.page_tips_hidden == "" and app.settings.page_tips_seen == ""
+    page.page_tips.set(False)
+    page._toggle_tips()
+    assert app.settings.page_tips_hidden == pagehelp.hide_value()
+
+
+def test_whatever_has_a_tooltip_shows_the_question_mark(app):
+    """GGF 2026-12-26: "Everything that has a tooltip should have this superscript (?)"."""
+    from tkinter import ttk
+
+    from nms_savecraft.gui import widgets
+    from nms_savecraft.gui.itemactions import tip
+    label = ttk.Label(app, text="Base areas")
+    tip(label, "what it is")
+    assert label.tk.splitlist(label.cget("image")) == (str(widgets.help_mark(label)),)
+    assert str(label.cget("compound")) == "right"
+    tip(label, "")                                  # no words: a blank, the same width
+    assert label.tk.splitlist(label.cget("image")) == (str(widgets.help_mark(label, True)),)
+    button = ttk.Button(app, text="?")
+    tip(button, "How to use this page", mark=False)
+    assert not button.tk.splitlist(button.cget("image"))
+    label.destroy()
+    button.destroy()

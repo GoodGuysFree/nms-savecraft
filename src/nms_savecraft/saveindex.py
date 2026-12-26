@@ -68,6 +68,9 @@ CHESTS_VERSION = 1
 #: Whether each context has unlocked purple systems (purple_of) in the
 #: cache; another shape is read again.
 PURPLE_VERSION = 1
+#: The names the player gave planets (planet_names_of; a name given in one save is shown for
+#: that planet in every save) in the cache; another shape is read again.
+PLANETS_VERSION = 1
 #: The key of a multi-tool's seeds in the stats map: its ``name_key`` and this, the rows
 #: ``[["own", seed], ["resource", seed]]`` (upgrades.tool_seeds), to tell its type.
 SEEDS = "#seeds"
@@ -165,6 +168,9 @@ class Facts:
     # whether each context has unlocked purple systems (purple_of;
     # Unlock purple systems is greyed for one that has); None: cached before it was kept
     purple: dict | None = None
+    # the names its player gave planets (planet_names_of: [[the planet's 64-bit address, its
+    # name], ...]); None: cached before it was kept
+    planets: list | None = None
 
 
 def _views(folders: Iterable[Path] | None) -> Iterator[tuple[Path, str, object]]:
@@ -212,7 +218,7 @@ class Live:
 
 #: What a save of a shape Savecraft's own readers do not expect raises: that save is unreadable,
 #: never every save (one base part's ObjectID a list once stopped the whole read)
-#: A save too deep for the walks (report 0.1.3.t1 F5) is said unreadable like any odd one.
+#: A save too deep for the walks is said unreadable like any odd one.
 ODD_DATA = (TypeError, KeyError, IndexError, AttributeError, RecursionError)
 
 
@@ -260,7 +266,7 @@ def other_members(folders: Iterable[Path] | None = None, *,
                 yield Place(folder, platform, number, other.ref.member_label), other
 
 
-#: How long the list of live save folders is kept for the poll (report 0.1.3.t1 F1: the
+#: How long the list of live save folders is kept for the poll (the
 #: core's look for them could take seconds on a Mac, and the window polls every 4 s).
 LIVE_DIRS_TTL = 60.0
 _live_dirs: tuple[float, list] | None = None
@@ -378,7 +384,7 @@ def facts_of(data: bytes, *, hint: int | None = None, cache_dir: Path | None = N
                 and cached.beacons is not None and cached.player is not None \
                 and cached.stats is not None and cached.systems is not None \
                 and cached.room is not None and cached.chests is not None \
-                and cached.purple is not None:
+                and cached.purple is not None and cached.planets is not None:
             return cached
     facts = root_facts(api.decode_save(data, bare_size_hint=hint or None).root)
     if path is not None:
@@ -417,7 +423,39 @@ def root_facts(root: dict, inventories: list | None = None) -> Facts:
                  eggcheck.to_rows(eggcheck.issues(root, every)), settlement_rows(root),
                  construction.splits(root), beacon_rows(root), _where_now(root),
                  stats_of(root, [a for a, _state in assets]), systems_of(root), room_of(root),
-                 chests_of(root, inventories), purple_of(root))
+                 chests_of(root, inventories), purple_of(root), planet_names_of(root))
+
+
+def planet_names_of(root: dict) -> list:
+    """[[a Planet discovery's 64-bit address (planet and galaxy in it), the name its player
+    gave it], ...]: the names this save keeps are only the ones its own player gave."""
+    store = ("DiscoveryManagerData", "DiscoveryData-v1")
+    out = []
+    for r in [*api.items(root, *store, "Store", "Record"), *api.items(root, *store, "Available")]:
+        if api.get(r, "DD", "DT") != "Planet":
+            continue
+        ua, given = _number(api.get(r, "DD", "UA")), api.get(r, "DM", "CN")
+        if ua is not None and isinstance(given, str) and given.strip():
+            out.append([ua, given])
+    return out
+
+
+def _planets_ok(held: object) -> bool:
+    return isinstance(held, list) and all(
+        isinstance(r, list) and len(r) == 2 and type(r[0]) is int and isinstance(r[1], str)
+        for r in held)
+
+
+def given_planet_names(saves: Iterable[LiveSave], skip: Place | None = None) -> dict[int, str]:
+    """{a planet's 64-bit address: the name its player gave it} over ``saves`` (live saves of
+    every platform read), the newest save's name winning; ``skip``'s save left out."""
+    out: dict[int, str] = {}
+    for save in sorted(saves, key=lambda s: -(s.member.effective_timestamp or 0)):
+        if save.place == skip or not save.facts.planets:
+            continue
+        for ua, given in save.facts.planets:
+            out.setdefault(ua, given)
+    return out
 
 
 def purple_of(root: dict) -> dict:
@@ -1079,11 +1117,14 @@ def _load(path: Path) -> Facts | None:
         purple = held.get("purple") if held.get("purple_v") == PURPLE_VERSION else None
         if purple is not None and not _purple_ok(purple):
             raise ValueError("a purple systems map of another shape")
+        planets = held.get("planets") if held.get("planets_v") == PLANETS_VERSION else None
+        if planets is not None and not _planets_ok(planets):
+            raise ValueError("a planet names list of another shape")
         return Facts(stacks, assets, dict(galaxy), active, names, vehicles, looks, parts,
                      tuple(eggs) if eggs is not None else None,
                      tuple(towns) if towns is not None else None, parts_by,
                      tuple(beacons) if beacons is not None else None, player, stats, systems,
-                     room, chests, purple)
+                     room, chests, purple, planets)
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("a cached save is unreadable and is read again: %s", type(exc).__name__)
         return None
@@ -1165,7 +1206,8 @@ def _store(path: Path, facts: Facts) -> None:
             "systems": facts.systems, "systems_v": SYSTEMS_VERSION,
             "room": facts.room, "room_v": ROOM_VERSION,
             "chests": facts.chests, "chests_v": CHESTS_VERSION,
-            "purple": facts.purple, "purple_v": PURPLE_VERSION}
+            "purple": facts.purple, "purple_v": PURPLE_VERSION,
+            "planets": facts.planets, "planets_v": PLANETS_VERSION}
     # ASCII escapes keep an id's undecodable bytes (lone surrogates) exactly through the file.
     body = json.dumps(held, ensure_ascii=True, separators=(",", ":"))
     try:

@@ -6,8 +6,8 @@ almost every change can be undone.
 
 ## Status
 
-0.1.5 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
-PC). About 5,100 tests (`uv run --extra dev pytest`).
+0.1.6 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
+PC). About 5,200 tests (`uv run --extra dev pytest`).
 Development needs the [NMS Save Vault](https://github.com/GoodGuysFree/nms-save-vault)
 checkout beside this one, in a folder named `NMSVault`: its core library comes from there.
 From this repo's folder:

@@ -281,3 +281,16 @@ def test_the_command_line_names_every_stage():
 def test_a_known_issue_s_bold_first_sentence_is_its_line_in_the_notes():
     text = "# K\n\n- **One line.** More.\n- **Over\n  two lines.** More.\nNot one: **x**\n"
     assert release.known_issue_lines(text) == ["- One line.", "- Over two lines."]
+
+
+def test_the_fresh_clone_of_a_last_run_goes_with_its_read_only_files(tmp_path):
+    """The fresh stage stopped on a read-only file git leaves in a clone's .git."""
+    import os
+    import stat
+    where = tmp_path / "fresh"
+    (where / ".git" / "objects").mkdir(parents=True)
+    locked = where / ".git" / "objects" / "commit-graph-chain"
+    locked.write_text("x", encoding="utf-8")
+    os.chmod(locked, stat.S_IREAD)
+    release.remove_tree(where)
+    assert not where.exists()

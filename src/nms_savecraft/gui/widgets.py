@@ -1860,6 +1860,8 @@ def _widest(tree: ttk.Treeview, cid: str) -> int:
                                            else "Heading", "font") or ""), "TkHeadingFont")
     pad = px(tree, CELL_PAD)
     best = head.measure(str(tree.heading(cid, "text"))) + pad + px(tree, 8)   # its sort arrow
+    if tree.tk.splitlist(tree.heading(cid, "image")):           # the "(?)" too (review 2 E6)
+        best += help_mark(tree).width() + px(tree, 4)
     indent = 0
     if cid == "#0":
         try:
@@ -2028,12 +2030,76 @@ def place_tip(win: tk.Toplevel, x: int, y: int) -> None:
     win.wm_geometry(f"+{nx}+{ny}")
 
 
+#: The "(?)" mark beside whatever has a tooltip (GGF 2026-12-26: "Everything that has a
+#: tooltip should have this superscript (?)"): drawn as a small picture high on the line, as
+#: Tk can't raise part of a label's text. Its pixels, row by row (X = ink).
+_MARK_ROWS = (
+    "..X..XXX..X..",
+    ".X..X...X..X.",
+    "X.......X...X",
+    "X......X....X",
+    "X.....X.....X",
+    ".X.........X.",
+    "..X...X...X..",
+)
+_MARK_HEIGHT = 12                       # rows of the picture: the mark sits in the top ones
+MARK_COLOUR = "#4a86c8"                 # reads on the light and the dark theme
+
+
+def help_mark(widget: tk.Misc, blank: bool = False) -> tk.PhotoImage:
+    """The "(?)" picture for ``widget``'s screen (``blank``: one of its size with nothing in
+    it), made once per Tk root, at the screen's scale when first asked (Ctrl +/- zoom does not
+    redraw it), and kept on the root."""
+    root = widget.winfo_toplevel()._root()
+    name = "_help_blank" if blank else "_help_mark"
+    kept = getattr(root, name, None)
+    if kept is not None:
+        return kept
+    zoom = max(1, round(widget.winfo_fpixels("1i") / 96))
+    width = len(_MARK_ROWS[0]) + 2
+    image = tk.PhotoImage(master=root, width=width * zoom, height=_MARK_HEIGHT * zoom)
+    if not blank:
+        for y, row in enumerate(_MARK_ROWS):
+            for x, ink in enumerate(row):
+                if ink == "X":
+                    image.put(MARK_COLOUR, to=((x + 2) * zoom, y * zoom,
+                                               (x + 3) * zoom, (y + 1) * zoom))
+    setattr(root, name, image)
+    return image
+
+
+def show_mark(widget: tk.Misc, on: bool) -> None:
+    """The "(?)" mark after ``widget``'s text while it has a tooltip (``on``); without words, a
+    blank of the same size, so the widget keeps its width as its tooltip comes and goes (a
+    greyed button's reason: review 2 E1). A widget with a picture of its own, or none to
+    show one, keeps what it has; only ttk widgets (a classic one with a width in characters
+    would read it as pixels once it holds a picture)."""
+    try:
+        if not isinstance(widget, ttk.Widget) or "image" not in widget.keys() \
+                or "compound" not in widget.keys():
+            return
+        names = widget.tk.splitlist(widget.cget("image"))
+        mine = str(names[0]) if names else ""
+        mark, blank = help_mark(widget), help_mark(widget, blank=True)
+        if mine and mine not in (str(mark), str(blank)):
+            return                                  # its own picture
+        want = mark if on else blank
+        if mine != str(want):
+            widget.configure(image=want, compound="right")
+    except tk.TclError:
+        pass
+
+
 def cell_tips(tree: ttk.Treeview, column: str, text_of) -> None:
     """A tooltip over ``column``'s cells: ``text_of(iid)`` ("" for none), shown near the
     mouse while it stays over that cell (S46: the (!) mark's words). It takes the place of the
     whole text of a cell cut short (:class:`TextFit`) there."""
     tree.tip_columns = {*getattr(tree, "tip_columns", ()), column}
     _tips(tree, lambda iid, name: text_of(iid) if name == column else "")
+    try:
+        tree.heading(column, image=help_mark(tree))  # its cells have tooltips: "(?)"
+    except tk.TclError:
+        pass
 
 
 def _tips(tree: ttk.Treeview, text_at) -> None:

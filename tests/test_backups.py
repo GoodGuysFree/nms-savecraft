@@ -167,7 +167,7 @@ def test_the_welcome_shows_the_hourglass_while_its_zip_is_made(window, tmp_path,
 
 def test_the_backup_shows_its_progress_in_a_window_that_holds_the_rest(window, tmp_path,
                                                                      monkeypatch):
-    """Report 0.1.3.t1 F12 (GGF 2026-12-24): a progress bar, and nothing else can be started
+    """GGF 2026-12-24: a progress bar, and nothing else can be started
     meanwhile."""
     dest = tmp_path / "NMS saves.zip"
     monkeypatch.setattr(backups.filedialog, "asksaveasfilename", lambda **k: str(dest))

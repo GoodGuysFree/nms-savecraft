@@ -38,7 +38,7 @@ PYTHON_VERSION = "3.12.12"
 PBS_RELEASE = "20251217"
 PBS_BASE = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_RELEASE}"
 #: The runtimes' SHA-256, pinned here from python-build-standalone's published SHA256SUMS
-#: (report 0.1.3.t1 F9: a list fetched on the first download was trusted as it came). A new
+#: (a list fetched on the first download is not trusted as it came). A new
 #: PBS_RELEASE or Python needs its two lines here.
 RUNTIME_SHA256 = {
     "cpython-3.12.12+20251217-aarch64-apple-darwin-install_only_stripped.tar.gz":

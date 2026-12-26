@@ -75,7 +75,7 @@ def zip_saves(app, parent=None) -> Path | None:
 
 @contextlib.contextmanager
 def _progress(app, over):
-    """A progress bar over ``over`` while the backup runs (report 0.1.3.t1 F12): a window of its
+    """A progress bar over ``over`` while the backup runs: a window of its
     own that holds the keyboard and mouse (nothing else can be started meanwhile, GGF
     2026-12-24) and cannot be closed; it shows "12 of 21 files". Yields the core's
     ``progress(done, total)``, called on the worker thread: it only stores the numbers, and the

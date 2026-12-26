@@ -93,6 +93,22 @@ TIPS: dict[str, tuple[str, tuple[str, ...]]] = {
          "(or **Learn all**) does the whole kind.",
          "Account rewards (expedition rewards, Twitch drops, Quicksilver items): unlock them "
          "here, then claim them in the game.")),
+    "terrain": (
+        "How full a save's store of ground changes is, and what Savecraft can free in it.",
+        ("Choose a save at the top, and the main game or its expedition part: each has its own "
+         "limits.",
+         "Tick the changes you want, or **Tick recommended**: the line under them counts "
+         "their effect.",
+         "**Add ticked to Changes** holds them as one change until **Apply All Changes**.",
+         "Other players' bases go only together with the terrain copied from them.")),
+    "optimize": (
+        "What fills a save, and what can go: its size, base parts, duplicates, an ended "
+        "expedition.",
+        ("Select a save at the top. Point at a block of the size bar for its name and size.",
+         "**Remove duplicates** and **Remove expedition part...** wait in Changes until you "
+         "apply them.",
+         "**Open Ship slots** shows the corvette workshop's drafts (Clear draft...) and the "
+         "designs no ship uses.")),
     "saves": (
         "Each save: rename it, set currencies, travel, fix missions and more.",
         ("Select a save in the list, then click a button above it. Right-click a save for the "
@@ -139,12 +155,36 @@ def seen(settings) -> set[str]:
     return {k for k in getattr(settings, "page_tips_seen", "").split(",") if k}
 
 
+#: The pages that had a tip before 0.1.6, when "Don't show page tips again" was kept as "1":
+#: a page added since shows its tip once all the same (GGF 2026-12-26).
+TIPS_BEFORE_016 = frozenset({"assets", "items", "inventories", "storage", "outfits", "shipslots",
+                             "multitools", "companions", "rewards", "saves", "history",
+                             "problems", "changes", "settings"})
+
+
+def hidden(settings) -> frozenset[str]:
+    """The pages whose tips "Don't show page tips again" hid: the pages there were when it
+    was ticked (kept as their keys; "1" from before 0.1.6)."""
+    kept = getattr(settings, "page_tips_hidden", "") or ""
+    if not kept:
+        return frozenset()
+    if kept == "1":
+        return TIPS_BEFORE_016
+    return frozenset(k for k in kept.split(",") if k)
+
+
+def hide_value() -> str:
+    """What "Don't show page tips again" keeps: every page with a tip now, so that a page
+    added later still shows its tip once."""
+    return ",".join(sorted(TIPS))
+
+
 def due(app, key: str) -> bool:
-    """Whether showing page ``key`` now brings its tip: the user's own settings, tips on, and
-    not shown before."""
+    """Whether showing page ``key`` now brings its tip: the user's own settings, not shown
+    before, and tips on (or the page came after they were turned off)."""
     settings = getattr(app, "settings", None)
     return bool(ON_FIRST_VISIT and getattr(app, "_remember", False) and settings is not None
-                and key in TIPS and not getattr(settings, "page_tips_hidden", "")
+                and key in TIPS and key not in hidden(settings)
                 and key not in seen(settings))
 
 
@@ -180,7 +220,8 @@ class PageTipWindow(tk.Toplevel):
                                px(self, 16), width=56)
         settings = getattr(app, "settings", None)
         # as it is now: a tip seen again through its "?" can turn the tips back on
-        self.hide = tk.BooleanVar(self, value=bool(getattr(settings, "page_tips_hidden", "")))
+        self._was_hidden = getattr(settings, "page_tips_hidden", "") or ""
+        self.hide = tk.BooleanVar(self, value=bool(self._was_hidden))
         bar = ttk.Frame(frm)
         bar.pack(fill="x", pady=(14, 0))
         self.tick = ttk.Checkbutton(bar, text=HIDE, variable=self.hide)
@@ -199,7 +240,10 @@ class PageTipWindow(tk.Toplevel):
         return self.words.get("1.0", "end-1c")
 
     def close(self) -> None:
-        _keep(self.app, page_tips_hidden="1" if self.hide.get() else "")
+        # left ticked, the pages it hid stay the ones it hid (a page added since still comes
+        # once); ticked now, every page there is
+        _keep(self.app, page_tips_hidden=(self._was_hidden or hide_value()) if self.hide.get()
+              else "")
         self.destroy()
 
 
@@ -253,7 +297,7 @@ def attach(app, key: str, page) -> None:
         return
     from .itemactions import tip
     button = ttk.Button(title.master, text="?", width=3, command=lambda: show(app, key))
-    tip(button, HOW)
+    tip(button, HOW, mark=False)
     try:
         side = title.pack_info().get("side")
     except tk.TclError:

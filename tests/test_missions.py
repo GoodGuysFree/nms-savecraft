@@ -372,3 +372,23 @@ def test_the_kit_s_list_of_missions_numbered_alike_is_read_not_worked_out(data):
     root = save(version=41)
     assert missions.why_not(root, mission(root, data, "STORY1")) == ""
     assert missions.why_not(root, mission(root, data, "CHAIN")) != ""
+
+
+def test_a_mission_a_game_update_renumbered_has_no_known_state():
+    """Review 2 D1: in a save of an older MissionVersion, a mission whose stages the update
+    numbered otherwise is "unknown", not done or running by the newer table; one the game
+    keeps finished is still done; a repair whose condition names it is not judged."""
+    from nms_savecraft import missions as ms
+
+    class Data:
+        mission_version = 42
+
+        def missions_alike(self, version):
+            return frozenset({"SAME"})
+    from nms_save_vault.core import testing
+    psd = testing.obfuscated({"MissionVersion": 41, "MissionProgress": [
+        {"Mission": "^SAME", "Progress": 5}, {"Mission": "^MOVED", "Progress": 5},
+        {"Mission": "^KEPTDONE", "Progress": ms.KEPT}]})
+    table = {"SAME": {"finished": 5}, "MOVED": {"finished": 5}, "KEPTDONE": {"finished": 9}}
+    st = ms._states(psd, table, Data())
+    assert st == {"SAME": "done", "MOVED": "unknown", "KEPTDONE": "done"}

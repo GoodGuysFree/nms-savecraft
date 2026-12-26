@@ -2,7 +2,7 @@
 repairs the save shows a need for; a mission's steps beside them, each done, where the save is,
 or still to do, and what each gives. Move mission here puts the mission at the step picked
 (back: the steps from there run again; on: the skipped ones never run); Finish and Restart as
-before (P35, GGF 2026-12-23). The window only picks: actions.fix_mission makes the change."""
+before (GGF 2026-12-23). The window only picks: actions.fix_mission makes the change."""
 from __future__ import annotations
 
 import tkinter as tk

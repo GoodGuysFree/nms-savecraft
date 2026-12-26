@@ -546,3 +546,20 @@ def test_assets_on_the_clipboard_go_into_every_save_selected_on_the_saves_page(w
         for n in (2, 3, 4)}
     assert names == {2: ["Main tool", "Spare A"], 3: ["Main tool", "Other", "Third"],
                      4: ["Main tool", "Spare A"]}
+
+
+def test_the_status_counts_only_the_saves_that_took_the_paste(world, monkeypatch):
+    """Review 2 C1: a save copy_many refuses on its own (no room for all) is not counted."""
+    from nms_savecraft.gui import actions
+    w = world.window
+    page = _page(w)
+    chosen = _select(page, "Spare A")
+    places = [s.place for s in w.snapshot.live.saves][:2]
+    took = iter([1, 0])
+    monkeypatch.setattr(actions, "copy_many", lambda *a, **k: next(took))
+    monkeypatch.setattr(actions, "several_why", lambda *a, **k: (lambda *x: ""))
+    monkeypatch.setattr(actions, "target_why", lambda *a, **k: "")
+    said: list = []
+    monkeypatch.setattr(w, "set_status", lambda text: said.append(text))
+    assert actions.paste_many_saves(w, chosen, places) == 1
+    assert said[-1].startswith("1 pasted into 1 save ")

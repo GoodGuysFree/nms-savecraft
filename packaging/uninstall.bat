@@ -17,7 +17,7 @@ rem ---------------------------------------------------------------------------
 
 set "INSTALL_DIR=%LOCALAPPDATA%\Programs\NMSSavecraft"
 rem  Windows tools by their full paths: a bare name is looked for in this folder
-rem  first, where a copied file of that name would run instead (report 0.1.3.t1 F8).
+rem  first, where a copied file of that name would run instead.
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "EXE=NMSSavecraft.exe"
 set "CONSOLE=NMSSavecraft-console.exe"
@@ -75,19 +75,38 @@ if not errorlevel 1 echo   - Shortcuts removed.
 
 echo   - Removing %INSTALL_DIR%
 echo(
-echo  Done. NMS Savecraft has been uninstalled.
-echo  ^(Your saves, your vault and Savecraft's settings were left untouched.^)
-echo(
 
 rem --- remove the install folder (with this script, when it is in there) -------
-if /i "%~dp0"=="%INSTALL_DIR%\" (
-    rem running from inside the folder we must delete: release our own handle first
+rem  Never from inside it: a window whose folder it is would keep it. The same
+rem  folder under another spelling of its path is found by a file put here and
+rem  looked for there, as install.bat does.
+set "INSIDE="
+if /i "%~dp0"=="%INSTALL_DIR%\" set "INSIDE=1"
+set "HEREMARK=savecraft-here-%RANDOM%%RANDOM%.tmp"
+(echo here)>"%~dp0%HEREMARK%" 2>nul
+if exist "%INSTALL_DIR%\%HEREMARK%" set "INSIDE=1"
+if exist "%~dp0%HEREMARK%" del /f /q "%~dp0%HEREMARK%" >nul 2>&1
+if defined INSIDE (
+    rem running from inside the folder we must delete: release our own handle first,
+    rem so "done" is said before; what could not go is all this script can't see
+    echo  Press a key: the folder is removed as this window closes.
+    echo  ^(Your saves, your vault and Savecraft's settings are left untouched.^)
+    echo(
     pause
+    cd /d "%TEMP%"
     (goto) 2>nul & rmdir /s /q "%INSTALL_DIR%"
-) else (
-    rmdir /s /q "%INSTALL_DIR%" >nul 2>&1
-    pause
 )
+cd /d "%TEMP%"
+rmdir /s /q "%INSTALL_DIR%" >nul 2>&1
+if exist "%INSTALL_DIR%" (
+    echo  Not all of it could be removed: some files are still in %INSTALL_DIR%
+    echo  ^(a program may have one of them open^). Close it and delete that folder.
+) else (
+    echo  Done. NMS Savecraft has been uninstalled.
+)
+echo  ^(Your saves, your vault and Savecraft's settings were left untouched.^)
+echo(
+pause
 exit /b 0
 
 :notinstalled

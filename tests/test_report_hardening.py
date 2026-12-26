@@ -1,4 +1,4 @@
-"""The low findings of the Mac tester's report 0.1.3.t1 (F4 to F10, GGF 2026-12-24): what a
+"""The low findings of a Mac tester's report (GGF 2026-12-24): what a
 damaged or made-up save or file could do, and the builds' and installers' trust."""
 from __future__ import annotations
 

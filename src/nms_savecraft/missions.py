@@ -132,7 +132,7 @@ def missions(root: dict, data: GameData | None) -> list[Mission]:
 
 
 #: From this roll on, a mission-board mission with procedural text shows that instead of a
-#: numbered one (GcUIGlobals.MissionSpecificMissionPercent; response 108).
+#: numbered one (GcUIGlobals.MissionSpecificMissionPercent).
 PROCEDURAL_ROLL = 50
 
 
@@ -150,7 +150,7 @@ def _seed_number(value: object) -> int | None:
 
 def numbered(record: dict | None, what: str, seed: object) -> str | None:
     """The text id of a mission's ``what`` ("title" or "description") as the game picks it
-    from its seed when the id is numbered ("..._TITLE_%d": one of title_count, response 108):
+    from its seed when the id is numbered ("..._TITLE_%d": one of title_count):
     a roll first, then the number; None when the game shows procedural text instead (not
     made here), or there is no id."""
     text_id = (record or {}).get(f"{what}_id")
@@ -538,7 +538,7 @@ def tracking_note(root: dict, data: GameData | None, context: str) -> str:
             f"to follow in the game.")
 
 
-# --- as the mission log shows it (response 107, 7.16) ------------------------------------------
+# --- as the mission log shows it (7.16) ------------------------------------------
 
 def _text(m: Mission, text_id: object, root: dict | None = None) -> str:
     """A text id in the game's words, its tokens filled where the save gives them (a
@@ -662,7 +662,7 @@ def steps(m: Mission, root: dict | None = None, every: bool = False) -> list[Ste
         out.append(Step(first, last, words, state, ", ".join(kinds), shown, "; ".join(said)))
     return out
 
-# --- what a stage does to other missions (nmsdata 1.38.0 stages[].links; response 109) -----
+# --- what a stage does to other missions (nmsdata 1.38.0 stages[].links) -----
 
 #: The link kinds shown and warned about: a start, a finish, a cancel, a message another
 #: mission waits for. "set_current" (which mission the log tracks) changes nothing kept.
@@ -684,8 +684,8 @@ def _targets(link: dict) -> list[str]:
 
 
 def _random(link: dict) -> bool:
-    """A start the game picks at random from a reward list (one of several: response 109 Q4,
-    the links nmsdata marks ``pick``)."""
+    """A start the game picks at random from a reward list (one of several: the links
+    nmsdata marks ``pick``)."""
     return isinstance(link.get("pick"), dict)
 
 
@@ -759,14 +759,15 @@ def link_words(m: Mission, k: int, root: dict | None = None) -> list[str]:
 
 
 def _state_of(root: dict, m: Mission, mid: str) -> str:
-    """Mission ``mid``'s state in ``m``'s game: "done", "running", "off" or "never"."""
-    return _states(_psd(root, m.context) or {}, m.table or {}).get(mid, "never")
+    """Mission ``mid``'s state in ``m``'s game: "done", "running", "off", "never", or
+    "unknown" (a game update numbered its stages otherwise since the save was made)."""
+    return _states(_psd(root, m.context) or {}, m.table or {}, m.data).get(mid, "never")
 
 
 def skipped_links(root: dict, m: Mission, k: int) -> list[str]:
     """What is lost when ``m`` moves on from where it is to stage ``k``: the skipped stages'
     starts of missions never started, finishes and cancels of running ones, and messages a
-    running mission waits for (a skipped stage never runs: response 109 Q5)."""
+    running mission waits for (a skipped stage never runs)."""
     lost: dict[str, list] = {"start": [], "pick": [], "complete": [], "cancel": [],
                              "message": []}
     for i in range(m.progress, min(k, len(m.stages))):
@@ -795,8 +796,7 @@ def skipped_links(root: dict, m: Mission, k: int) -> list[str]:
 def restarted_links(root: dict, m: Mission, first: int, last: int) -> str:
     """The finished missions that start again from their beginning when stages ``first`` to
     ``last`` of ``m`` run again ("" when none): a reward's start, or a start stage that
-    restarts, of a mission that is not running resets it, even a finished one (response 109
-    Q5)."""
+    restarts, of a mission that is not running resets it, even a finished one."""
     again = []
     for i in range(max(first, 0), min(last, len(m.stages) - 1) + 1):
         for link in _links(m, i):
@@ -827,19 +827,30 @@ def move_target(m: Mission, step: Step) -> int | None:
     return None if step.first == m.progress else step.first
 
 
-# --- the game's own repairs a save needs (response 107 §4.2) ------------------------------------
+# --- the game's own repairs a save needs ------------------------------------
 
 def _known(psd: dict, name: str) -> set[str]:
     return {v.lstrip("^").split("#")[0] for v in api.items(psd, name) if isinstance(v, str)}
 
 
-def _states(psd: dict, table: dict) -> dict[str, str]:
-    """Each mission's state in ``psd``: "done", "running" or "off"."""
+class _Unknown(Exception):
+    """A repair's condition names a mission whose state is not known (its stages were
+    numbered otherwise by a game update): the condition is not judged."""
+
+
+def _states(psd: dict, table: dict, data=None) -> dict[str, str]:
+    """Each mission's state in ``psd``: "done", "running" or "off"; "unknown" for one whose
+    progress the save numbers otherwise than ``table`` (a game update renumbered its stages
+    since: review 2 D1), unless the game keeps it finished."""
     out = {}
+    version = api.get(psd, "MissionVersion")
     for e in api.items(psd, "MissionProgress"):
         mid, p = _id(api.get(e, "Mission")), api.get(e, "Progress")
         f = (table.get(mid) or {}).get("finished")
         if not isinstance(p, int) or isinstance(p, bool):
+            continue
+        if p != KEPT and data is not None and not numbers_alike(data, version, mid):
+            out.setdefault(mid, "unknown")
             continue
         state = "done" if p == KEPT or (isinstance(f, int) and p >= f) else \
             "running" if p >= 0 else "off"
@@ -865,11 +876,13 @@ def _freighter(psd: dict) -> bool:
 
 
 #: The repairs that act in a main game and leave a sign in the save that they are needed
-#: (response 107 §4.2): mission -> (the sign, what it gives). Not here: those the game runs
+#: : mission -> (the sign, what it gives). Not here: those the game runs
 #: again by itself (restart on completion), those only another mission starts, the
 #: expeditions' own, and those whose need the save does not show.
 def _repair_needs():
     def done(st, *ids):
+        if any(st.get(i) == "unknown" for i in ids):
+            raise _Unknown
         return any(st.get(i) == "done" for i in ids)
     return {
         "NEXUS1_RECOVER": (lambda p, st: not done(st, "NEXUS1") and done(
@@ -920,6 +933,9 @@ def needed_repairs(root: dict, data: GameData | None) -> list[tuple[Mission, str
         if need is None or m.progress == -1 or m.running or not can_restart(m) or why_not(root, m):
             continue
         psd = _psd(root, m.context) or {}
-        if need[0](psd, _states(psd, m.table or {})):
-            out.append((m, need[1]))
+        try:
+            if need[0](psd, _states(psd, m.table or {}, m.data)):
+                out.append((m, need[1]))
+        except _Unknown:
+            continue
     return out

@@ -214,7 +214,7 @@ def _get_json(url: str, timeout: int):
         raise UpdateCheckError(f"unexpected response from GitHub: {exc}") from exc
 
 
-#: Where a release's page may be: Savecraft's own releases on GitHub (report 0.1.3.t1 F7).
+#: Where a release's page may be: Savecraft's own releases on GitHub.
 _PAGE_PREFIX = "https://github.com/GoodGuysFree/nms-savecraft/releases/"
 
 
@@ -405,14 +405,19 @@ def download(url: str, dest: Path, progress=None, timeout: int = DOWNLOAD_TIMEOU
     return dest
 
 
-def unpack(zip_path: Path, dest: Path) -> Path:
-    """Extract the release zip into ``dest`` and return the app folder inside it."""
+def unpack(zip_path: Path, dest: Path, stage=None) -> Path:
+    """Extract the release zip into ``dest`` and return the app folder inside it;
+    ``stage(STEP_UNPACK, done, total)`` counts the files."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     try:
         with zipfile.ZipFile(zip_path) as archive:
             _reject_escaping_members(archive)
-            archive.extractall(dest)
+            members = archive.infolist()
+            for n, member in enumerate(members):
+                if stage and n % 25 == 0:
+                    stage(STEP_UNPACK, n, len(members))
+                archive.extract(member, dest)
     except (zipfile.BadZipFile, OSError) as exc:
         raise UpdateInstallError(f"the downloaded file is not a usable zip: {exc}") from exc
 
@@ -840,26 +845,43 @@ class StagedUpdate:
     log: Path
 
 
+# What happens after the download, for ``prepare``'s ``stage(step, done, total)``
+STEP_CHECK_DOWNLOAD = "check download"
+STEP_INSTALLED = "installed files"
+STEP_ASSEMBLE = "assemble"
+STEP_UNPACK = "unpack"
+STEP_SIGNATURE = "signature"
+STEP_TRY = "try"
+
+
 def prepare(
     release: Release,
     install_dir: Path | None = None,
     *,
     progress=None,
+    stage=None,
     workdir: Path | None = None,
     pid: int | None = None,
 ) -> StagedUpdate:
     """Download, unpack and verify ``release``, ready to be applied on exit.
 
+    ``progress(done, total)`` counts the bytes downloaded; ``stage(step, done, total)`` then
+    says which ``STEP_*`` is under way (total 0: not counted).
+
     Nothing in the install folder is touched here; on any failure the running program is
     exactly as it was.
     """
+    def step(name: str) -> None:
+        if stage:
+            stage(name, 0, 0)
+
     install_dir = Path(install_dir) if install_dir else portable_root()
     if install_dir is None:
         raise UpdateInstallError(can_install(release)[1])
     if not release.has_asset:
         raise UpdateInstallError("that release has no download for this system attached to it")
     if os.name != "nt":
-        return _prepare_posix(release, install_dir, progress)
+        return _prepare_posix(release, install_dir, progress, stage)
 
     pid = os.getpid() if pid is None else pid
     work = Path(workdir) if workdir else Path(tempfile.gettempdir()) / f"{TEMP_PREFIX}{pid}"
@@ -867,11 +889,12 @@ def prepare(
         shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
 
-    app_dir = _from_kits(release, install_dir, work, progress)
+    app_dir = _from_kits(release, install_dir, work, progress, stage)
     if app_dir is None:
         zip_path = download(release.asset_url, work / "release.zip", progress=progress)
+        step(STEP_CHECK_DOWNLOAD)
         _check_digest(zip_path, release)
-        app_dir = unpack(zip_path, work / "unpacked")
+        app_dir = unpack(zip_path, work / "unpacked", stage)
 
     found = staged_version(app_dir)
     if found and not _same_version(found, release.version):
@@ -879,6 +902,7 @@ def prepare(
             f"the download says it is version {found}, but {release.version} was expected. "
             "Nothing was installed."
         )
+    step(STEP_SIGNATURE)
     verify_signature(app_dir / LAUNCHER)
 
     log = work.parent / f"{TEMP_PREFIX}{pid}.log"
@@ -895,8 +919,8 @@ def prepare(
 
 
 def _check_digest(path: Path, release: Release) -> None:
-    """Refuse a download whose SHA-256 is not the one GitHub publishes for the asset (report
-    0.1.3.t1 F3: on Windows only the launcher's signature was checked, not the whole zip)."""
+    """Refuse a download whose SHA-256 is not the one GitHub publishes for the asset (on Windows
+    the launcher's signature alone does not prove the whole zip)."""
     with path.open("rb") as fh:
         digest = hashlib.file_digest(fh, "sha256").hexdigest()
     if not release.asset_sha256 or digest != release.asset_sha256:
@@ -904,7 +928,7 @@ def _check_digest(path: Path, release: Release) -> None:
                                  "installed.")
 
 
-def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdate:
+def _prepare_posix(release: Release, install_dir: Path, progress, stage=None) -> StagedUpdate:
     """``prepare`` on Linux: in the install folder's ``.update`` (posixswap.py)."""
     from . import posixswap
     work = install_dir / posixswap.WORK
@@ -913,16 +937,22 @@ def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdat
             raise UpdateInstallError("another NMS Savecraft window is open from the same folder: "
                                      "close it first")
         posixswap.begin(install_dir)
-        app_dir = _from_kits(release, install_dir, work, progress)
+        app_dir = _from_kits(release, install_dir, work, progress, stage)
         if app_dir is None:
             path = download(release.asset_url, work / "release.tar.gz", progress=progress)
+            if stage:
+                stage(STEP_CHECK_DOWNLOAD, 0, 0)
             _check_digest(path, release)
+            if stage:
+                stage(STEP_UNPACK, 0, 0)
             app_dir = unpack_tar(path, work / "unpacked")
             path.unlink()
         found = staged_version(app_dir)
         if not _same_version(found, release.version):
             raise UpdateInstallError(f"the download says it is version {found or '?'}, but "
                                      f"{release.version} was expected. Nothing was installed.")
+        if stage:
+            stage(STEP_TRY, 0, 0)
         if why := posixswap.try_out(app_dir):
             raise UpdateInstallError(f"the new version does not start on this computer ({why}). "
                                      "Nothing was installed.")
@@ -930,10 +960,34 @@ def _prepare_posix(release: Release, install_dir: Path, progress) -> StagedUpdat
                             work / "log")
     except OSError as exc:
         shutil.rmtree(work, ignore_errors=True)
+        posixswap.done()                # nothing staged: clean-ups may run again
         raise UpdateInstallError(f"the update could not be prepared: {exc}") from exc
     except UpdateInstallError:
         shutil.rmtree(work, ignore_errors=True)
+        posixswap.done()
         raise
+
+
+def swap_running(wait: float = 3.0) -> bool:
+    """On Linux, at the very start: whether an update's script holds this folder alone (it is
+    putting the new version in place). Otherwise the folder's shared lock is taken and kept,
+    so the script waits for this window. Asked again for ``wait`` seconds first: a window
+    that starts or checks takes the folder alone for an instant too (review 3 F3). Never on
+    Windows, whose script waits until the program's file is free."""
+    root = portable_root()
+    if os.name == "nt" or not platform_key() or root is None:
+        return False
+    from . import posixswap
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if posixswap.shared(root):
+                return False
+        except OSError:
+            return False
+        if time.monotonic() >= end:
+            return True
+        time.sleep(0.2)
 
 
 def at_start() -> str:
@@ -950,14 +1004,15 @@ def at_start() -> str:
     return posixswap.take_result(root)
 
 
-def _from_kits(release: Release, install_dir: Path, work: Path, progress) -> Path | None:
+def _from_kits(release: Release, install_dir: Path, work: Path, progress,
+               stage=None) -> Path | None:
     """The new version put together from the update kits and the installed files, or ``None``
     when there are no kits or they did not do: then the whole zip is downloaded."""
     if not release.kits:
         return None
     from . import smallupdate
     try:
-        app_dir = smallupdate.build(release.kits, install_dir, work, progress)
+        app_dir = smallupdate.build(release.kits, install_dir, work, progress, stage)
         if _same_version(staged_version(app_dir), release.version):
             return app_dir
     except Exception:  # noqa: BLE001 - whatever it is, the whole zip does not depend on it
@@ -1013,6 +1068,55 @@ def launch(staged: StagedUpdate) -> None:
         raise UpdateInstallError(f"could not start the updater: {exc}") from exc
 
 
+#: How long another copy's update leftovers are left alone after their last change: its
+#: script may be running (review 2 B8).
+BUSY_SECONDS = 15 * 60
+
+
+def _alive(pid: int) -> bool:
+    """Whether a process ``pid`` runs (another copy that prepared an update and has not
+    exited yet). Unsure counts as running: nothing is deleted on a guess."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.GetLastError() == 5               # access denied: it exists
+        try:
+            code = ctypes.c_ulong()
+            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) \
+                and code.value == 259                       # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _in_use(entry: Path, now: float) -> bool:
+    """Whether another copy's update may still be using ``entry``: its copy runs, or the
+    entry or that update's log changed lately (its script works now)."""
+    m = re.match(re.escape(TEMP_PREFIX) + r"(\d+)", entry.name)
+    if m is None:
+        return False
+    pid = int(m.group(1))
+    if _alive(pid):
+        return True
+    for path in (entry, entry.with_name(f"{TEMP_PREFIX}{pid}.log")):
+        try:
+            if now - path.stat().st_mtime < BUSY_SECONDS:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def clean_temp(pid: int | None = None, keep_logs_for: float = LOG_RETENTION_SECONDS) -> None:
     """Remove leftovers from a previous update.
 
@@ -1041,6 +1145,8 @@ def clean_temp(pid: int | None = None, keep_logs_for: float = LOG_RETENTION_SECO
         try:
             if entry.suffix.lower() == ".log" and now - entry.stat().st_mtime < keep_logs_for:
                 continue
+            if _in_use(entry, now):
+                continue            # another copy's update, maybe running (review 2 B8)
             if entry.is_dir():
                 shutil.rmtree(entry, ignore_errors=True)
             else:
