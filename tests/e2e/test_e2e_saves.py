@@ -49,7 +49,9 @@ def answer_if_asked(d, done, button: str):
 
 def apply_all(d):
     """Apply All Changes: written at once, or after its question (a write with something to
-    confirm), answered yes."""
+    confirm), answered yes. Clicked once the window is free: while a command still works
+    (several assets end with one read of the saves) Apply does nothing."""
+    yield d.wait("the window to be free", lambda: d.idle() or None, 60)
     yield d.click(d.app.apply_top)
     done = yield d.wait("the write or its question",
                         lambda: (not d.app.held.changes and "written")
