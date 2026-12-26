@@ -228,7 +228,16 @@ class Driver:
         return "\n".join(lines) or "  (nothing)"
 
     def dialogs(self) -> list[tk.Toplevel]:
-        return [w for w in self.windows()[1:] if w.winfo_ismapped()]
+        """The windows open over the main one that a person answers: not a tip (a borderless,
+        override-redirect window, such as a cut-off cell's whole text under the mouse)."""
+        out = []
+        for w in self.windows()[1:]:
+            try:
+                if w.winfo_ismapped() and not w.wm_overrideredirect():
+                    out.append(w)
+            except tk.TclError:
+                pass
+        return out
 
     def status(self) -> str:
         return str(self.app.status_text.get())
