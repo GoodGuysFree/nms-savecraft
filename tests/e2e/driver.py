@@ -481,6 +481,15 @@ class Driver:
         self.app.update()
         if run.error is not None:
             raise run.error
+        # the window must be free again: left saying "A change is being written" with no
+        # change running and no dialog open, it ignores the side bar (a tester saw it, 0.1.5)
+        deadline = time.monotonic() + 10
+        while getattr(self.app, "working", False) and time.monotonic() < deadline:
+            self.app.update()
+            time.sleep(0.02)
+        if getattr(self.app, "working", False):
+            raise ScenarioError("the window was left working (\"A change is being written\") "
+                                "with no dialog open: it ignores the side bar")
         never = [a.what for a in self._actions if not a.done]
         if never:
             raise ScenarioError(f"actions made but never yielded: {never}")
