@@ -49,8 +49,7 @@ NMSSAVECRAFT_E2E_APP=<kit launcher> uv run --extra dev pytest -m e2e tests/e2e/t
   into the test's temp folder, so even they are never changed. With
   `NMS_SAVECRAFT_TEST_GAMEDATA` the game data is used too.
 - The window is shown but transparent; `NMSSAVECRAFT_E2E_SHOW=1` shows it and slows each step
-  down. `NMSSAVECRAFT_E2E_SHOTS=<folder>` keeps a picture of the smoke test's window (on
-  macOS the terminal needs the Screen Recording permission for it).
+  down.
 - `NMSSAVECRAFT_E2E_APP` starts a kit instead of this checkout (the macOS kit's
   `NMSSavecraft.app/Contents/MacOS/...` launcher, Windows' `NMSSavecraft.exe`).
 - Coordinate with NMS Save Vault's tests as for any run (CONTRIBUTING.md).
@@ -62,7 +61,7 @@ worth doing on real copies when the change touches it.
 
 | # | Do | Expect | Auto |
 |---|---|---|---|
-| M00 | Start Savecraft on the sandbox | The window opens within a minute, its title says TEST VAULT and TEST SAVES; the save copies are unchanged; `errors.log` is empty | `test_e2e_app_smoke.py::test_m00_*` |
+| M00 | Start Savecraft on the sandbox | The window opens and the saves are read within a minute, its title says TEST VAULT and TEST SAVES; the save copies are unchanged; `errors.log` is empty | `test_e2e_app_smoke.py::test_m00_*` (by the app's own `timings.log`) |
 | M00b | Start it with `NMSSAVECRAFT_TEST_VAULT` set and `NMSSAVECRAFT_TEST_SAVES` unset, or naming a missing folder, or naming the live saves | It does not open; it says why | `test_m00b_*` (the first two) |
 | M00c | First start with a new user profile | The welcome, with **Back up my saves...** (the zip it makes holds every save folder, outside the vault); then What's new; then the question about checking for updates (no network until it is answered yes) | manual |
 | M01 | Click every page in the side bar | Each shows; the status line never says something went wrong; on real copies every save is listed | `test_e2e_saves.py::test_m01_*` |

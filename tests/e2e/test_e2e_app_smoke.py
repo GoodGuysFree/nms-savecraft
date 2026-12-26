@@ -1,6 +1,7 @@
 """Savecraft started as an outside program (the installed kit, or this checkout), on a sandbox:
 it opens its window, stays up, writes nothing until asked, and refuses a sandbox that is not
-one. The manual suite's start-up checks (docs/manual-test-suite.md, M00).
+one. The manual suite's start-up checks (docs/manual-test-suite.md, M00). Only the program's
+own files and process group are looked at, never the system's lists of windows or processes.
 
 ``NMSSAVECRAFT_E2E_APP`` names the program to start: a kit's launcher (the macOS kit's
 ``NMSSavecraft.app/Contents/MacOS/...`` or its shell launcher, Windows' ``NMSSavecraft.exe``);
@@ -22,12 +23,9 @@ import pytest
 from nms_save_vault.core import testing
 
 from ..test_gamedata import build_root
-from . import oswindows
 from .conftest import STEAM, made_up_save
 
 APP_ENV = "NMSSAVECRAFT_E2E_APP"
-#: Where a picture of the window is kept, when set (a folder).
-SHOTS_ENV = "NMSSAVECRAFT_E2E_SHOTS"
 
 
 def command() -> list[str]:
@@ -84,6 +82,13 @@ class Run:
 
     def poll(self):
         return self.proc.poll()
+
+    def alive(self) -> bool:
+        """The app still runs: the program's process group, asked by its own id (since 0.1.5
+        the macOS kit's launcher runs the app as its child)."""
+        if os.name == "nt":
+            return self.proc.poll() is None
+        return _group_alive(self.proc.pid)
 
     def wait(self, seconds):
         return self.proc.wait(seconds)
@@ -150,28 +155,29 @@ def _launch_log() -> str:
     return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
 
 
+def _timings() -> str:
+    """The app's own timings.log, in the temp user folder (tests/conftest.py)."""
+    from nms_savecraft import config
+    log = config.app_dir() / "timings.log"
+    return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+
+
 def test_m00_the_app_opens_its_window_and_writes_nothing(made_up, tmp_path):
-    """M00: started on a sandbox, the window opens within a minute and stays up; the save
-    copies are byte for byte as they were, and no error was logged."""
-    if oswindows.windows_of({os.getpid()}) is None:
-        pytest.skip("no way to list another program's windows on this system")
+    """M00: started on a sandbox, the app makes its window and reads the saves within a minute
+    (its own timings.log says "saves read") and stays up; the save copies are byte for byte as
+    they were, and no error was logged. Only the app's own files and process group are looked
+    at: no list of the system's windows or processes (the rules' blast radius)."""
     before = digest(made_up)
     proc = start(tmp_path)
     try:
-        deadline, found = time.monotonic() + 60, []
-        while time.monotonic() < deadline and proc.poll() is None:
-            found = [w for w in oswindows.windows_of(oswindows.descendants(proc.pid))
-                     if w.width >= 400 and w.height >= 300]
-            if found:
-                break
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and proc.alive() and "saves read (full)" not in _timings():
             time.sleep(0.5)
-        assert found, f"no window within a minute (exit {proc.poll()}): {stop(proc)[-2000:]}"
+        assert "saves read (full)" in _timings(), (
+            f"the saves were not read within a minute (exit {proc.poll()}): "
+            f"{stop(proc)[-2000:]}{_launch_log()[-2000:]}")
         time.sleep(3)
-        assert proc.poll() is None, f"the program ended by itself: {stop(proc)[-2000:]}"
-        shots = os.environ.get(SHOTS_ENV, "").strip()
-        if shots:
-            Path(shots).mkdir(parents=True, exist_ok=True)
-            oswindows.screenshot(found[0], Path(shots) / "m00-window.png")
+        assert proc.alive(), f"the program ended by itself: {stop(proc)[-2000:]}"
     finally:
         out = stop(proc)
     assert digest(made_up) == before
