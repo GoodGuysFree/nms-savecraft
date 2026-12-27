@@ -3,6 +3,7 @@ item and jumps to its slot, lists the saves; and the settings it keeps. Nothing 
 the live folder, the cache, the settings and the game data are all in tmp_path."""
 from __future__ import annotations
 
+import sys
 import time
 
 import pytest
@@ -15,6 +16,20 @@ from nms_savecraft.gui import loader
 from .test_gamedata import build_root
 from .test_items import inventory, slot
 from nms_savecraft.gui.widgets import entry_state  # a greyed entry, as the user sees it
+from nms_savecraft.gui.widgets import MODIFIER_BITS
+
+
+
+def system_of(platform: str) -> str:
+    """Tk's windowing system on ``platform`` (sys.platform), as widgets.windowing_system says
+    it with a window: "win32", "aqua" on a Mac, else "x11"."""
+    return {"win32": "win32", "darwin": "aqua"}.get(platform, "x11")
+
+
+SYSTEM = system_of(sys.platform)
+#: The state bit of the key that picks several in a made-up mouse event: Ctrl, Command on a
+#: Mac (widgets.MODIFIER_BITS).
+CTRL = MODIFIER_BITS[SYSTEM]["ctrl"]
 
 SHIP = "MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN"
 
@@ -394,7 +409,7 @@ def test_ctrl_dragging_a_stack_duplicates_it_into_a_free_slot(editable):
     app.open_inventory(stack.place, "base", "exosuit", None, "Inventory", 0, 0)
     page = app.pages["inventories"]
     step = page.cell + pages_inventory.GAP
-    ctrl = 0x0004                                   # Ctrl (Windows and Linux)
+    ctrl = CTRL                                     # Ctrl (Command on a Mac)
     first = app.snapshot
     page._press(SimpleNamespace(x=2, y=2, state=ctrl))
     page._release(SimpleNamespace(x=3 * step + 2, y=2, state=ctrl))     # (0, 0) to (3, 0)
@@ -1946,8 +1961,14 @@ def test_a_comparison_whose_list_is_refilled_before_it_reads_is_dropped(app, mon
 
 def fire(widget, sequence, x=0, y=0):
     """Run what ``widget`` binds to ``sequence``, as an event at (x, y) would: a test window has
-    no keyboard focus and no place on the screen, so a generated event never arrives."""
+    no keyboard focus and no place on the screen, so a generated event never arrives.
+    "<Button-3>" means a right-click: the one this system's mouse makes
+    (widgets.right_buttons: <Button-2> on a Mac)."""
     import re
+
+    from nms_savecraft.gui.widgets import right_buttons
+    if sequence == "<Button-3>":
+        sequence = right_buttons(widget)[0]
     command = re.search(r"\[(\S+)", widget.bind(sequence)).group(1)
     fields = ["0"] * 19                 # tkinter's %# %b %f %h %k %s %t %w %x %y ... %D
     fields[8], fields[9], fields[14] = str(x), str(y), str(widget)
@@ -2145,8 +2166,8 @@ def test_every_slot_shows_its_item_s_name(app):
     app.open_inventory(stack.place, stack.context, stack.owner, stack.index, stack.field)
     cv = page.canvas
     for (x, y), name in (((0, 0), "Oxygen"), ((1, 0), "Metal Plating")):
-        shown = [i for i in cv.find_withtag(f"name{x}_{y}")      # the white line, not its
-                 if cv.itemcget(i, "fill") == "#ffffff"]           # outline's dark copies
+        shown = [i for i in cv.find_withtag(f"name{x}_{y}")      # the look's words, not
+                 if cv.itemcget(i, "fill") == app.p["slot_text"]]  # their outline's copies
         assert " ".join(cv.itemcget(i, "text") for i in shown) == name
 
 

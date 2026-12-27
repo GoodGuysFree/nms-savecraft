@@ -38,6 +38,12 @@ def shows(widget, monkeypatch, iid=None, column=None, sequence="<Button-3>"):
     return shown[-1] if shown else None
 
 
+def _no_menu(widget) -> bool:
+    """Nothing answers a right-click on ``widget`` (any of this system's: widgets.right_buttons)."""
+    from nms_savecraft.gui.widgets import right_buttons
+    return not any(widget.bind(s) for s in right_buttons(widget))
+
+
 def entries(menu) -> list[tuple[str, str]]:
     if menu is None or menu.index("end") is None:
         return []
@@ -252,7 +258,7 @@ def test_one_of_two_differences_right_clicked_keeps_both_and_greys_as_the_button
 def test_history_has_no_menu_where_nothing_can_be_done(app, tmp_path, monkeypatch):
     page = _compared(app, tmp_path, monkeypatch)
     assert shows(page.changes, monkeypatch, "") is None
-    assert not page.items.bind("<Button-3>")            # the items that differ: nothing to do
+    assert _no_menu(page.items)                         # the items that differ: nothing to do
 
 
 # --- the Before window -----------------------------------------------------------------------
@@ -295,7 +301,7 @@ def test_the_before_window_s_differences_bring_back_the_selected(app, monkeypatc
         menu = shows(win.diffs, monkeypatch, came)
         assert entries(menu) == [("Get the selected back into the save now", "disabled")]
         assert shows(win.diffs, monkeypatch, "") is None
-        assert not win.items.bind("<Button-3>")             # the items: nothing to do
+        assert _no_menu(win.items)                          # the items: nothing to do
     finally:
         win.destroy()
 

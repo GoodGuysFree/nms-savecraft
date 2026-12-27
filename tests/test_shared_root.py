@@ -42,7 +42,8 @@ def test_the_next_change_is_made_from_the_kept_parse(world, monkeypatch):
     hold(store, place, _units(7))
     calls = _parses(monkeypatch)
     hold(store, place, _units(8))
-    assert len(calls) == 1                                  # only the save after it
+    # not even the save after it: made from the kept parse and the parts its proof parsed
+    assert calls == []
     assert api.get(psd(store.shared_root(place)), "Units") == 8
 
 

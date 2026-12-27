@@ -223,6 +223,8 @@ class CompanionsPage(ttk.Frame):
         self.read()
 
     def _picked(self) -> None:
+        if actions.after_write(self.app, self._picked):
+            return                      # read once the change being written ends
         if self.chosen() != self.shown and self.shown is not None:
             self.app.step()
         self.app.pick_save(self.chosen())

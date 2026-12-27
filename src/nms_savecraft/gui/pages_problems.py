@@ -24,7 +24,6 @@ import queue
 import threading
 import time
 import tkinter as tk
-import weakref
 from pathlib import Path
 from tkinter import ttk
 
@@ -32,6 +31,7 @@ from nms_save_vault.core import api
 
 from .. import present, problems, slotflags, storage, writer
 from . import actions, itemactions, listmenus, savelist
+from .waiting import SaveGate
 from .widgets import Selectable, follows_sorting, make_sortable, px, scrolled_tree, wrap_to
 
 log = logging.getLogger(__name__)
@@ -440,9 +440,10 @@ class ProblemsPage(ttk.Frame):
         newest = writer.newest_set(settings.game_data_dir()) if settings is not None else None
         kept, held_kept, doing = self.kept, self._held_kept, self._doing     # shared
         results, hold, quiet = self._results, self._hold, getattr(self.app, "quiet", None)
-        # the window as the thread sees it: never kept alive by it (freed off the window's
-        # thread, Tk objects break Tcl for the whole process)
-        window = weakref.ref(self.app)
+        # the thread never touches the window (one freed off the window's thread breaks Tcl
+        # for the whole process): whether a change is made it learns from the window's gate,
+        # which it reads through, so no change begins between the look and the read
+        gate = getattr(self.app, "save_gate", None) or SaveGate()
         self._cancel = cancel = threading.Event()
         self._keys, self._left, self.checking = [], len(jobs), True
         self._hold_now()
@@ -451,24 +452,25 @@ class ProblemsPage(ttk.Frame):
         def work() -> None:
             try:
                 for place, member, text in jobs:
-                    while not cancel.is_set():
-                        while (hold.is_set() or _busy(window())) and not cancel.is_set():
+                    got = None
+                    while got is None and not cancel.is_set():
+                        while (hold.is_set() or gate.closed) and not cancel.is_set():
                             time.sleep(0.1)
                         if quiet is not None:
                             quiet.wait()        # the window's own drawing first
-                        # a change may have begun meanwhile (actions.busy holds the quiet
-                        # while it writes): looked at again
-                        if not (hold.is_set() or _busy(window())):
-                            break
+                        with gate.reading() as may:
+                            if not may or hold.is_set() or cancel.is_set():
+                                continue        # a change began meanwhile: wait for it
+                            try:
+                                got = check_one(place, member, text, data, newest, kept,
+                                                held_kept, doing)
+                            except Exception as exc:  # noqa: BLE001 - one save never stops
+                                log.info("a save could not be checked for problems: %s",
+                                         type(exc).__name__)          # the others
+                                got = (None, [problems.unreadable()], False)
                     if cancel.is_set():
                         return
-                    try:
-                        key, found, fresh = check_one(place, member, text, data, newest, kept,
-                                                      held_kept, doing)
-                    except Exception as exc:  # noqa: BLE001 - one save never stops the others
-                        log.info("a save could not be checked for problems: %s",
-                                 type(exc).__name__)
-                        key, found, fresh = None, [problems.unreadable()], False
+                    key, found, fresh = got
                     results.put((gen, place, key, found, fresh))
             finally:
                 results.put((gen, None, None, None, False))

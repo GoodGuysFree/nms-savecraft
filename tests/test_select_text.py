@@ -130,7 +130,8 @@ def _labels(menu) -> list[str]:
 
 def _right_click(tree, iid):
     box = tree.bbox(iid)
-    tree.event_generate("<Button-3>", x=box[0] + 5, y=box[1] + 3, rootx=10, rooty=10)
+    tree.event_generate(widgets.right_buttons(tree)[0], x=box[0] + 5, y=box[1] + 3, rootx=10,
+                        rooty=10)
     tree.update()
 
 
@@ -144,11 +145,11 @@ def test_a_list_s_own_menu_ends_with_copy_text(root, monkeypatch):
         tree.selection_set(tree.identify_row(e.y))
         menu.add_command(label="Rename...")
         widgets.popup(menu, e.x_root, e.y_root)
-    tree.bind("<Button-3>", page_menu)
+    tree.bind(widgets.right_buttons(tree)[0], page_menu)
     _right_click(tree, short)
     assert shown == [menu]
     assert _labels(menu) == ["Rename...", "---", widgets.COPY_TEXT]
-    assert str(menu.entrycget(2, "accelerator")) == widgets.COPY_KEYS
+    assert str(menu.entrycget(2, "accelerator")) == widgets.key_words(tree, widgets.COPY_KEYS)
     root.clipboard_clear()
     menu.invoke(2)
     assert _clip(root) == TAB.join(("Short", "S2", "Hauler"))
@@ -162,7 +163,8 @@ def test_a_list_with_no_menu_of_its_own_gets_one_of_copy_text(root, monkeypatch)
     _right_click(tree, long)
     assert len(shown) == 1 and _labels(shown[0]) == [widgets.COPY_TEXT]
     assert tree.selection() == (long,)              # the row right-clicked
-    tree.event_generate("<Button-3>", x=5, y=tree.winfo_height() - 3, rootx=10, rooty=10)
+    tree.event_generate(widgets.right_buttons(tree)[0], x=5, y=tree.winfo_height() - 3,
+                        rootx=10, rooty=10)
     tree.update()
     assert len(shown) == 1                          # past the rows: none
 
@@ -170,7 +172,8 @@ def test_a_list_with_no_menu_of_its_own_gets_one_of_copy_text(root, monkeypatch)
 def test_another_menu_later_is_not_a_list_s(root, monkeypatch):
     _menus(monkeypatch)
     tree, (long, _short) = _list(root)
-    tree.bind("<Button-3>", lambda e: "break")      # a page that shows nothing and stops it
+    # a page that shows nothing and stops it
+    tree.bind(widgets.right_buttons(tree)[0], lambda e: "break")
     _right_click(tree, long)
     root.update()
     other = tk.Menu(root, tearoff=False)

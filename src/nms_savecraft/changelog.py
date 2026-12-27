@@ -54,6 +54,24 @@ def heading(release: Release) -> str:
 
 
 TEXT = """\
+## 0.1.7 - 2026-12-27
+
+- Quick clicks no longer break an asset's card.
+  - Opening an inventory from a Ship slots card, or switching saves or inventories quickly, could rebuild the asset card on the Inventories page while it was still being drawn and show an error ("bad window path name"). A card asked for meanwhile now waits for the first to finish.
+- The window no longer sticks while a change is written.
+  - A key, the mouse wheel, a menu or a message that came while a change was being written could run in the middle of it, and the window could then stay on "A change is being written; try again when it is done." with nothing being written. Now keys and menus do nothing until the change ends, and such messages are shown after it.
+  - Changing the save on a page while a change is written now shows that save once the change ends.
+  - The ship, freighter, frigate, companion and pilot editors no longer make a change from out-of-date details when Savecraft read your saves again while the editor was open. They say so instead, and nothing is changed.
+- Changes are made faster, and logged.
+  - Repairing or damaging a slot, setting an amount, and moving or putting in stacks now make again only what such a change can change of what the window shows of the save (its stacks, its assets' states, and the egg check when an egg's item is in it), not all of it: about a quarter less time per change on a save with many bases and inventories.
+  - timings.log now says when a change starts, when one is refused because another is being made, how long each of its steps took, how long the window waited for it and how many of the window's handlers ran meanwhile.
+  - Every change is shown sooner on a big save: the save is no longer read a second time after a change is made, only the part the change touched (with NMS Save Vault core 0.7.4.2).
+- Terrain: find the digs your bases keep, and go there.
+  - The Terrain page lists the holes and mounds made with the Terrain Manipulator that your bases keep for good away from their buildings, and those a deleted base left: which base, how far and which way from it, and the latitude and longitude the game shows.
+  - Go there takes you to one, to fill it back in with the Terrain Manipulator's Restore mode. Going to a dig a base keeps was tried in the game (you land about 2 u from it); going to ground a deleted base left is not yet tried.
+  - Each dig says whether restoring all of it frees its base area (tried in the game), and a line under the list counts the base areas restoring them all would free. Restore a deep hole from the bottom up: restoring only its top leaves the rest dug underneath.
+  - The Terrain page's texts now say only what is known: the 23,000-edit limit is expected, not yet tried in the game; base areas left by deleted bases can hold the ground under former floors too, not only Terrain Manipulator holes.
+
 ## 0.1.6 - 2026-12-26
 
 - A (?) marks everything that explains itself.

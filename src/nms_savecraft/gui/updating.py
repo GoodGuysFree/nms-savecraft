@@ -98,17 +98,18 @@ def check(app, *, quiet: bool) -> None:
 
 
 def done(app, outcome, quiet: bool) -> None:
+    from . import actions               # boxes wait for a change being made (actions.when_free)
     app.keep_settings(replace(app.settings, update_last_check=date.today().isoformat()))
     if isinstance(outcome, Exception):
         if not quiet:                           # a startup check failing offline says nothing
-            messagebox.showwarning("Check for a newer version",
-                                   f"Savecraft could not check for a newer version:\n"
-                                          f"{outcome}", parent=app)
+            actions.when_free(app, lambda: messagebox.showwarning(
+                "Check for a newer version",
+                f"Savecraft could not check for a newer version:\n{outcome}", parent=app))
         return
     if outcome is None:
         if not quiet:
-            messagebox.showinfo("Up to date", f"Savecraft is up to date (version {__version__}).",
-                                parent=app)
+            actions.when_free(app, lambda: messagebox.showinfo(
+                "Up to date", f"Savecraft is up to date (version {__version__}).", parent=app))
         return
     show_bar(app, outcome)
 

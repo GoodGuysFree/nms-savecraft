@@ -10,10 +10,10 @@ from types import SimpleNamespace
 from nms_savecraft import itemclip
 from nms_savecraft.gui import dots
 
-from .test_gui import editable, pump, world  # noqa: F401 - the fixtures
+from .test_gui import CTRL, editable, pump, world  # noqa: F401 - the fixtures
 from .test_inventory_grid import _click
 
-CTRL, SHIFT = 0x0004, 0x0001
+SHIFT = 0x0001
 
 
 def _page(app):

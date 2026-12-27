@@ -15,6 +15,7 @@ from tkinter import ttk
 from nms_save_vault.core import api
 
 from .. import edits, freightereditor, pictures, present, saveindex, upgrades, writer
+from . import widgets
 from . import messagebox
 from . import actions
 from .widgets import centre_over, closes_on_escape, enter_answers, px
@@ -51,8 +52,9 @@ def edit_freighter(app, copy):
         return None
     shown = present.shown_name(copy, data)
     png = _picture_of(app, copy, data)
+    opened = widgets.read_mark(app)      # its window lets the window's reads run
     wanted = dialog(app, fr, shown, data, png)
-    if wanted is None:
+    if wanted is None or widgets.read_moved(app, opened, "Edit freighter"):
         return None
     return actions.run_edit(app, copy.place, lambda r: freightereditor.edit(
         r, fr, wanted, shown=shown, data=data), marks=(copy.asset.where,),

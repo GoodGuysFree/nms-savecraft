@@ -1519,6 +1519,8 @@ class HistoryPage(ttk.Frame):
                     None)
 
     def _picked(self) -> None:
+        if actions.after_write(self.app, self._picked):
+            return                      # read once the change being written ends
         chosen = self.places.get(self.save.get())
         if getattr(chosen, "place", None) != getattr(self, "_filled", None):
             self.app.step()             # another save: a step Back returns from (need 29)

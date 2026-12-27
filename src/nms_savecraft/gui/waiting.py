@@ -22,6 +22,7 @@ import logging
 import threading
 import time
 import tkinter as tk
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
@@ -235,7 +236,72 @@ class Quiet:
             time.sleep(0.05)
 
 
+class SaveGate:
+    """The saves read off the window's thread, and the window's changes: such a read starts
+    only while no change is made or checked (:meth:`reading`, in one step with the look, so a
+    change cannot begin between them), and a change's write waits for one under way
+    (:meth:`drained`; on Windows a save open for reading cannot be replaced). The window
+    closes it while a change is made or checked (App.indicate). Holds no reference to the
+    window: a worker may keep it."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._readers = 0
+        self._closed = False
+
+    def close(self, closed: bool) -> None:
+        with self._cond:
+            self._closed = closed
+            self._cond.notify_all()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @contextmanager
+    def reading(self) -> Iterator[bool]:
+        """Whether a read may go on now (True: it is counted until the block ends)."""
+        with self._cond:
+            ok = not self._closed
+            if ok:
+                self._readers += 1
+        try:
+            yield ok
+        finally:
+            if ok:
+                with self._cond:
+                    self._readers -= 1
+                    self._cond.notify_all()
+
+    def drained(self, most: float = 60.0) -> None:
+        """Return once no read is under way, or after ``most`` seconds (a change's worker)."""
+        end = time.monotonic() + most
+        with self._cond:
+            while self._readers > 0:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return
+                self._cond.wait(left)
+
+
 _timing = {"threshold": SLOW_SECONDS, "logger": log}
+
+
+#: The handlers of the window run while a change is made (actions.change: the window keeps
+#: answering meanwhile), counted by name, innermost change last (:func:`counted`).
+_during: list[Counter] = []
+
+
+@contextmanager
+def counted() -> Iterator[Counter]:
+    """Count, by name, every handler of the window that runs inside the block (with
+    :func:`time_callbacks` in place): what the user did while a change was being made."""
+    seen: Counter = Counter()
+    _during.append(seen)
+    try:
+        yield seen
+    finally:
+        _during.remove(seen)
 
 
 def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log) -> None:
@@ -250,6 +316,9 @@ def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log
 
     def timed(self, *args):
         start = time.perf_counter()
+        if _during:
+            func = getattr(self, "func", None)
+            _during[-1][getattr(func, "__qualname__", None) or repr(func)] += 1
         depth[0] += 1
         try:
             return real(self, *args)

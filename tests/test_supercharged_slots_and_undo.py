@@ -2,6 +2,7 @@
 behaviour. Made-up saves only."""
 from __future__ import annotations
 
+import sys
 import json
 import os
 from pathlib import Path
@@ -128,6 +129,9 @@ def test_only_a_technology_inventory_is_offered_a_supercharged_slot(tmp_path):
 
 # --- the list of changes: a stopped write through the chosen vault, read in an S16 window -----
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the vault is chosen in an installed NMS Save Vault's state.json: a "
+                           'Windows install path')
 def test_a_stopped_change_through_the_chosen_vault_holds_back_an_older_undo_in_an_s16_window(
         tmp_path):
     """C1 goes through the S16 vault (the chosen one was not reachable). C2, later, goes
@@ -171,6 +175,9 @@ def test_a_stopped_change_through_the_chosen_vault_holds_back_an_older_undo_in_a
             f"reachable); listed: {[(c['what'], c['undoable']) for c in listed]}")
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the vault is chosen in an installed NMS Save Vault's state.json: a "
+                           'Windows install path')
 def test_the_undo_offered_in_the_s16_window_would_put_back_what_c2_changed(tmp_path):
     """Severity check for the probe above: undo C1 from the S16 window. The slot holds C2's
     output, which the S16 vault never saw. Does the core block it, ask, or just write?"""

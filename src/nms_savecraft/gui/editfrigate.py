@@ -15,6 +15,7 @@ from tkinter import ttk
 from nms_save_vault.core import api
 
 from .. import edits, frigates, present, writer
+from . import widgets
 from . import actions, messagebox
 from .scrolling import fit_body, window_body
 from .widgets import centre_over, closes_on_escape, enter_answers, px
@@ -44,8 +45,9 @@ def edit_frigate(app, copy):
                             parent=app)
         return None
     name = present.shown_name(copy, data)
+    opened = widgets.read_mark(app)      # its window lets the window's reads run
     wanted = dialog(app, frigate, name, data)
-    if wanted is None:
+    if wanted is None or widgets.read_moved(app, opened, "Edit frigate"):
         return None
     return actions.run_edit(app, copy.place, lambda r: actions._named(
         app, copy, frigates.edit(r, frigate, wanted, data)), marks=(frigate.where,),

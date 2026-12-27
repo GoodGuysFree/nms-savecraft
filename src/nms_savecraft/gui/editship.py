@@ -18,6 +18,7 @@ from tkinter import ttk
 from nms_save_vault.core import api
 
 from .. import edits, fabparts, pictures, present, shipeditor, shiplooks, upgrades, writer
+from . import widgets
 from . import messagebox
 from . import actions
 from . import itemactions
@@ -125,8 +126,9 @@ def edit_ship(app, copy):
 def open_editor(app, place, ship: shipeditor.Ship, name: str, data, *, reads: tuple = ()):
     """The window for ``ship`` of the save at ``place``; what it chose held as one change
     (None when cancelled or nothing changed)."""
+    opened = widgets.read_mark(app)      # its window lets the window's reads run
     wanted = dialog(app, ship, name, data)
-    if wanted is None:
+    if wanted is None or widgets.read_moved(app, opened, "Edit ship"):
         return None
     return actions.run_edit(app, place, lambda root: shipeditor.edit(
         root, ship, wanted, name=name, data=data), marks=(ship.where,), reads=reads,

@@ -1,6 +1,6 @@
 [project]
 name = "nms-savecraft"
-version = "0.1.6"
+version = "0.1.7"
 description = "A No Man's Sky save editor that moves things between saves safely, with every change backed up and undoable."
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
@@ -28,6 +28,7 @@ packages = ["src/nms_savecraft"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -m 'not slow'"
+addopts = "-q -m 'not slow and not e2e'"
 tmp_path_retention_policy = "failed"
-markers = ["slow: long checks against real data (read-only); run with -m slow"]
+markers = ["slow: long checks against real data (read-only); run with -m slow",
+           "e2e: the real window driven as a person would (tests/e2e); run with -m e2e"]

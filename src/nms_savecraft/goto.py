@@ -4,7 +4,10 @@ a settlement or a save beacon. On a planet: on foot on the ground there, the shi
 In space (a space station's entry, a station base): in that system's station, as Get unstuck.
 No Tk here.
 
-The rules follow the game's own behaviour (not yet tried in the game):
+The rules follow the game's own behaviour. Go there to a base is confirmed in the game (GGF
+2026-12-26); the latitude and longitude trip only partly (the ship's height over the ground,
+G86); Go there to a dig a base keeps (:func:`to_dig`) is confirmed in the game (GGF
+2026-12-26: on the ground about 2 u from it), to a deleted base's dig not yet:
 
 - **Frames.** Planet bases, ``Base`` / ``ExternalBase`` teleporter entries and save beacons
   (``BaseBuildingObjects``) are kept relative to their planet's centre; settlements,
@@ -340,7 +343,8 @@ def _four(v) -> str:
 
 
 # --- a latitude and longitude on a planet (a galaxy, portal glyphs, then a longitude and
-# latitude on that planet; follows the game's own rules, not yet tried in the game) -----------
+# latitude on that planet; follows the game's own rules; the ship's height tried in the game,
+# G86) ----------------------------------------------------------------------------------------
 
 IN_SHIP = "InShip"
 #: How far above a typed spot's ground radius the ship is put (metres;
@@ -606,6 +610,37 @@ def to_latlong(root: dict, galaxy: int, system: tuple[int, int, int, int], plane
     return Edit(f"go to {spot} on {body_words(body)} at portal glyphs {glyphs} in galaxy "
                 f"{galaxy + 1}{where}", tuple(changes),
                 " ".join(n for n in notes if n) + " " + ASK_END)
+
+
+def dig_words(dig) -> str:
+    """A dig as the user knows it: "a dig 240 u south-east of the base 'Home'"."""
+    if not dig.base:
+        if dig.near and dig.distance is not None:
+            way = f" {dig.direction}" if dig.direction else ""
+            return (f"ground left by a deleted base, {dig.distance:,.0f} u{way} of the base "
+                    f"'{dig.near}'")
+        return "ground left by a deleted base"
+    way = f" {dig.direction}" if dig.direction else ""
+    return f"a dig {dig.distance:,.0f} u{way} of the base '{dig.base}'"
+
+
+def to_dig(root: dict, dig, part: str, context: str = "base", data=None) -> Edit:
+    """Go there to a dig (terrainstore.Dig) of the part ``part`` ("base" or "expedition"):
+    the player of ``context`` (the game the save loads) on foot at the dig's middle, at the
+    height of its base (the game puts the player on the ground within 60 m of it, as for a
+    base); a deleted base's ground, with no base to tell its height, as the latitude and
+    longitude trip: in the ship above it (:func:`to_latlong`). A base's dig is confirmed in
+    the game (about 2 u from it); a deleted base's is not yet tried."""
+    address = _packed(dig.address)
+    if address is None:
+        raise EditError("This dig does not say which planet it is on.")
+    galaxy, system, planet = address
+    if dig.radius is None:
+        lat, lon = dig.latlong
+        return to_latlong(root, galaxy, system, planet, lat, lon, context, data)
+    spot = Spot(dig_words(dig), galaxy, system, planet,
+                tuple(c * dig.radius for c in dig.middle), True, None, game=part, what="dig")
+    return go_there(root, spot, context, data)
 
 
 #: The other game's place, said so.

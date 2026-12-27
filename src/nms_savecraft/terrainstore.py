@@ -5,7 +5,7 @@ expedition's ``PlayerStateData``), each with the game's own limits:
 - 256 buffers ("terrain areas") share 30,000 edits; at 30,000 the game drops the least used
   edits outside base areas each time it saves;
 - new base parts flatten the ground only while fewer than 128 buffers are protected ("base
-  areas") and they hold fewer than 23,000 edits (tested in game).
+  areas") and they hold fewer than 23,000 edits (the 128 tested in game; the 23,000 not yet).
 
 An edit's ``Position`` is a point in its buffer's box: ``anchor + 0.05 * (x, y, z)`` with
 ``x = p & 0x7FF``, ``y = (p >> 11) & 0x3FF``, ``z = p >> 21`` (``p`` read unsigned). Anchors lie
@@ -34,6 +34,18 @@ it grow back into their buildings (tested in game), so Savecraft never touches i
 base: :func:`remove_others` takes a base's record and its terrain together, and the game fetches
 both again on the next visit online (tested in game). ``far`` and ``repack`` leave it alone.
 
+Digs a base keeps away from its buildings (:meth:`Planner.digs`, the page's list, for a player
+who wants to undo them with the Terrain Manipulator's Restore mode before deleting the base:
+Delete Base leaves them kept for good, tested in game): the edits of protected buffers that are
+not a base part's own (type 7), more than :data:`FROM_PARTS` from every part of every base of
+yours on the planet (nearer, they are in plain sight by the buildings), grouped into digs: edits
+less than :data:`LINK` apart, across buffers too, are one dig. Each belongs to the nearest base
+of yours within :data:`AREA`; one with none is ground left by a deleted base (the game keeps no
+name for it). Distances go along the ground, as everywhere here: the angle from the planet's
+centre times the base's distance from it (anchors are kept at another scale than bases'
+positions, so only directions compare). North is the game's: +Y is the north pole
+(goto.latlong).
+
 Merging keeps every edit; only edits of the buffers joined to the largest one move, by at most
 half a step (0.025 u) on each axis, to the largest one's grid. Buffers are joined only when the
 order of their edits cannot matter: all of them take ground away, or their boxes lie apart.
@@ -57,6 +69,14 @@ BUFFERS, EDITS = 256, 30_000
 GATE_BUFFERS, GATE_EDITS = terrain.CAP, 23_000
 #: From here a gate's meter says Close.
 CLOSE_BUFFERS, CLOSE_EDITS = 120, 21_000
+#: A dig this far from every base part (u along the ground) is listed as away from the
+#: buildings; nearer, it is by them, in plain sight.
+FROM_PARTS = 20.0
+#: Edits nearer each other than this (u) are one dig.
+LINK = 10.0
+#: The eight points of the compass, from north clockwise.
+COMPASS = ("north", "north-east", "east", "south-east", "south", "south-west", "west",
+           "north-west")
 #: Distances along the ground, in u.
 AREA = terrain.AREA              # a base's area (1,000 u) and the 50 u the game adds
 FAR = 200.0
@@ -143,6 +163,38 @@ class Other:
     edits: int
     repeats: int
     blocked: str = ""           # why it cannot be removed here ("" when it can)
+
+
+@dataclass(frozen=True)
+class Dig:
+    """A dig a base keeps away from its buildings (:meth:`Planner.digs`)."""
+    address: int                # the planet (a GalacticAddress number)
+    base: str                   # the base it belongs to; "" for one left by a deleted base
+    base_at: int | None         # that base's place in PersistentPlayerBases
+    edits: int
+    middle: tuple               # its middle's direction from the planet's centre (planet-local)
+    radius: float | None        # that base's distance from the planet's centre (its ground)
+    distance: float | None      # u along the ground from the base (the nearest base of yours
+    bearing: float | None       # for a deleted base's), and degrees clockwise from north
+    near: str                   # that base's name ("" for none on the planet)
+    buffers: tuple
+    # the kept areas that hold nothing but this dig: restored whole, it frees them (a base area
+    # emptied this way is no longer kept: tried in the game, 2026-12-26)
+    frees: int = 0
+
+    @property
+    def latlong(self) -> tuple[float, float]:
+        """The latitude and longitude the game shows there (+Y the north pole, longitude 0 the
+        +Z half-plane)."""
+        x, y, z = self.middle
+        return math.degrees(math.atan2(y, math.hypot(x, z))), math.degrees(math.atan2(x, z))
+
+    @property
+    def direction(self) -> str:
+        """The bearing as a point of the compass ("" when there is none)."""
+        if self.bearing is None:
+            return ""
+        return COMPASS[int((self.bearing + 22.5) // 45) % 8]
 
 
 @dataclass(frozen=True)
@@ -324,6 +376,8 @@ def _world(psd: object) -> _World:
                 continue
             w.own.setdefault(address, []).append(
                 _Site(i, up, math.sqrt(_dot(pos, pos)), _parts(base, pos)))
+            name = api.get(base, "Name")
+            w.names[i] = name if isinstance(name, str) and name.strip() else "unnamed"
         elif address is not None and up is not None:
             w.others.setdefault(address, []).append(_Site(i, up, math.sqrt(_dot(pos, pos)), []))
             name = api.get(base, "Name")
@@ -624,6 +678,112 @@ STEPS = {"repeats": _repeats, "orphans": _orphans, "merge": lambda s, w: _merge(
          "far": _far, "repack": lambda s, w: _merge(s, w, False), "near": _near}
 
 
+# --- digs away from the buildings ----------------------------------------------------------------
+
+def bearing(frm: list, to: list) -> float | None:
+    """Degrees clockwise from north of the way from the direction ``frm`` to ``to`` along the
+    ground (+Y the north pole); None at a pole or for the same place."""
+    north = [0.0 - frm[1] * frm[0], 1.0 - frm[1] * frm[1], 0.0 - frm[1] * frm[2]]
+    north = _unit(north) if math.sqrt(_dot(north, north)) > 1e-9 else None
+    if north is None:
+        return None
+    east = [north[1] * frm[2] - north[2] * frm[1], north[2] * frm[0] - north[0] * frm[2],
+            north[0] * frm[1] - north[1] * frm[0]]
+    way = [to[i] - _dot(to, frm) * frm[i] for i in range(3)]
+    if math.sqrt(_dot(way, way)) < 1e-12:
+        return None
+    return math.degrees(math.atan2(_dot(way, east), _dot(way, north))) % 360.0
+
+
+def _clusters(points: list, link: float) -> list[list[int]]:
+    """The groups of ``points`` (3-vectors) whose members lie less than ``link`` from another
+    member, by a grid of ``link``-sized cells."""
+    parent = list(range(len(points)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    cells: dict[tuple, list[int]] = {}
+    for i, p in enumerate(points):
+        cells.setdefault(tuple(math.floor(c / link) for c in p), []).append(i)
+    limit = link * link
+    for (cx, cy, cz), members in cells.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in cells.get((cx + dx, cy + dy, cz + dz), ()):
+                        for i in members:
+                            if i < j:
+                                a, b = points[i], points[j]
+                                if sum((a[k] - b[k]) ** 2 for k in range(3)) < limit:
+                                    ra, rb = find(i), find(j)
+                                    if ra != rb:
+                                        parent[ra] = rb
+    groups: dict[int, list[int]] = {}
+    for i in range(len(points)):
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def _digs(store: Store, w: _World) -> list[Dig]:
+    by_planet: dict[int, list] = {}
+    for b in store.used():
+        if not b.protected or b.address is None or w.doubt(b.address):
+            continue
+        anchor = _vec(b.anchor)
+        if anchor is None:
+            continue
+        for e in b.edits:
+            kind, s = _kind(e), _steps(e)
+            if kind is None or kind == 7 or s is None:
+                continue        # a base part's own edit goes with the part
+            point = [anchor[i] + STEP * s[i] for i in range(3)]
+            u = _unit(point)
+            if u is not None:
+                by_planet.setdefault(b.address, []).append((u, b.index,
+                                                            math.sqrt(_dot(point, point))))
+    out = []
+    for address, found in by_planet.items():
+        sites = w.own.get(address, [])
+        keep: dict = {}         # owner (a list place, or None) -> [(direction, buffer)]
+        for u, index, far in found:
+            if any(_angle(u, p) * s.radius <= FROM_PARTS for s in sites
+                   for p in (s.up, *s.parts)):
+                continue        # by the buildings
+            near = min(sites, key=lambda s: _angle(u, s.up) * s.radius, default=None)
+            owner = near if near is not None and _angle(u, near.up) * near.radius <= AREA \
+                else None
+            keep.setdefault(None if owner is None else owner.at, []).append((u, index, far))
+        for at, members in keep.items():
+            owner = next((s for s in sites if s.at == at), None)
+            # u along the ground: the base's distance from the centre; on a planet with no base
+            # of yours, the edits' own (kept at another scale, near enough to group them)
+            scale = owner.radius if owner is not None else sites[0].radius if sites else \
+                sum(m[2] for m in members) / len(members)
+            groups = _clusters([[c * scale for c in m[0]] for m in members], LINK)
+            sizes = {b.index: len(b.edits) for b in store.used()}
+            for group in groups:
+                held: dict[int, int] = {}
+                for i in group:
+                    held[members[i][1]] = held.get(members[i][1], 0) + 1
+                dirs = [members[i][0] for i in group]
+                middle = _unit([sum(d[k] for d in dirs) for k in range(3)]) or dirs[0]
+                base = owner or min(sites, key=lambda s: _angle(middle, s.up) * s.radius,
+                                    default=None)
+                out.append(Dig(
+                    address, w.names.get(at, "") if owner is not None else "", at,
+                    len(group), tuple(middle), owner.radius if owner is not None else None,
+                    _angle(middle, base.up) * base.radius if base is not None else None,
+                    bearing(base.up, middle) if base is not None else None,
+                    w.names.get(base.at, "") if base is not None else "",
+                    tuple(sorted({members[i][1] for i in group})),
+                    sum(1 for b, n in held.items() if n == sizes.get(b))))
+    return sorted(out, key=lambda d: (d.base == "", d.base.casefold(), d.address,
+                                      -(d.distance or 0.0), -d.edits))
+
+
 # --- the page's view of a part -------------------------------------------------------------------
 
 class Planner:
@@ -757,6 +917,11 @@ class Planner:
                 out.append(Other(s.at, w.names.get(s.at, ""), address, tuple(mine), edits,
                                  repeats, said))
         return sorted(out, key=lambda o: (-o.edits, o.name.casefold()))
+
+    def digs(self) -> list[Dig]:
+        """The digs your bases keep away from their buildings, and those deleted bases left:
+        by base, the farthest first (see the module's words)."""
+        return _digs(self.store, self.world)
 
     def planets(self) -> list[Planet]:
         """Each planet with terrain edits or a base of yours, most edits first."""

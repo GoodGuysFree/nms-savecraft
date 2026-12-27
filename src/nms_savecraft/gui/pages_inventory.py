@@ -598,6 +598,8 @@ class InventoriesPage(ttk.Frame):
             self._refresh()
 
     def _on_save(self) -> None:
+        if actions.after_write(self.app, self._on_save):
+            return                      # read once the change being written ends
         chosen = self.places.get(self.save.get())
         game = self.games.get(self.save.get())
         now = self.container.context if self.container is not None else None
@@ -1509,6 +1511,21 @@ class InventoriesPage(ttk.Frame):
 
     @waits                               # the asset's card and its picture
     def _fill_asset(self) -> None:
+        # a fill asked for while one builds the card (its update_idletasks runs what was
+        # queued) waits for it: built inside it, it destroyed the rows the first still measured
+        if getattr(self, "_filling_asset", False):
+            self._fill_asset_again = True
+            return
+        self._filling_asset, self._fill_asset_again = True, False
+        try:
+            self._fill_asset_now()
+        finally:
+            self._filling_asset = False
+        if self._fill_asset_again:
+            self._fill_asset_again = False
+            self.after_idle(self._fill_asset)
+
+    def _fill_asset_now(self) -> None:
         c = self.container
         copy = self._asset_copy()
         if c is None:

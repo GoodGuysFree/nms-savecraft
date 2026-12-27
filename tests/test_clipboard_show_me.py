@@ -9,12 +9,11 @@ from nms_save_vault.core import testing
 from nms_savecraft import clipboard
 from nms_savecraft.gui import itemactions
 
-from .test_gui import editable, world  # noqa: F401 - the fixtures
+from .test_gui import CTRL, editable, world  # noqa: F401 - the fixtures
 from .test_inventory_grid import _click
 from .test_shipslots_page import _page
 from .test_shipslots_page import window  # noqa: F401 - the fixture
 
-CTRL = 0x0004
 
 
 def test_show_me_is_greyed_until_something_is_copied_from_somewhere(window):

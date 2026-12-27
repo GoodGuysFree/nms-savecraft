@@ -1462,7 +1462,26 @@ class AssetsPage(ttk.Frame):
         for the asset whose inventory it shows. ``jump``: instead of the
         card's buttons, one, "Jump to asset page", that does it, and the card's right-click
         menu has them all, as they are on the page ``here``. ``none``: what it says when
-        there is no asset."""
+        there is no asset.
+
+        A card asked for in ``into`` while one is built there (its rows are measured after
+        ``update_idletasks``, which runs whatever was queued meanwhile) is not built inside
+        it, over rows still in use ("bad window path name"): the last one asked for is drawn
+        once the first is done."""
+        if getattr(into, "card_building", False):
+            into.card_again = (c, dict(jump=jump, none=none, here=here))
+            return
+        into.card_building, into.card_again = True, None
+        try:
+            self._card(c, into, jump=jump, none=none, here=here)
+        finally:
+            into.card_building = False
+        again, into.card_again = into.card_again, None
+        if again is not None:
+            self.after_idle(lambda: into.winfo_exists() and self.card(again[0], into, **again[1]))
+
+    def _card(self, c: Copy | None, into: tk.Misc, *, jump: Callable[[], object] | None,
+              none: str, here: str) -> None:
         for w in into.winfo_children():
             w.destroy()
         unbind_context(into)           # the menu of the asset shown before it went too

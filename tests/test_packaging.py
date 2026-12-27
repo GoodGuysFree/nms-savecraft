@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -293,6 +294,8 @@ def test_uninstall_removes_only_the_program_folder_and_its_own_shortcuts(monkeyp
         assert config.app_dir() == tmp_path / "NMS Savecraft"  # not in Programs\NMSSavecraft
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the Windows kit's install folder and launcher")
 def test_an_installed_copy_updates_itself_like_an_extracted_one(tmp_path):
     """The updater replaces the folder the launcher runs from, wherever it is, and brings
     every file of the new kit's root: an installed copy gets the new install.bat and

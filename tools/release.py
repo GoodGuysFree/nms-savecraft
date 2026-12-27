@@ -1,7 +1,7 @@
 """Make a release of NMS Savecraft, in stages (RELEASING.md). Each stage runs alone; in order:
 
     python tools/release.py prep <version>        version, CHANGELOG.md from changes.d, notes
-    python tools/release.py test                  the full suite and the slow suite
+    python tools/release.py test                  the full, slow and e2e suites
     python tools/release.py fresh-kits ...        a fresh clone's suite while the kits build
                     (or: fresh ... and kits ... one after the other)
 
@@ -382,17 +382,22 @@ def stage_test(args, root: Path = ROOT) -> int:
     out = root / "dist" / "release-tests"
     out.mkdir(parents=True, exist_ok=True)
     env = test_env(gamedata)
-    with lock_from(args, "suite", f"release {version}: full and slow", 40):
+    with lock_from(args, "suite", f"release {version}: full, slow and e2e", 50):
         full = pytest_run(root, "full", [], env, out)
         slow = pytest_run(root, "slow", ["-m", "slow"], env, out)
-    if full[0] or slow[0]:
+        # the real window driven as a person would (tests/e2e), made-up saves only
+        made_up = {k: v for k, v in env.items()
+                   if k not in ("NMSSAVECRAFT_E2E_SAVES", "NMSSAVECRAFT_E2E_APP",
+                                "NMSSAVECRAFT_E2E_SHOW")}
+        e2e = pytest_run(root, "e2e", ["-m", "e2e", "tests/e2e"], made_up, out)
+    if full[0] or slow[0] or e2e[0]:
         say("NOT passed: fix, commit, and run test again")
         return 1
     if tree != tree_of("HEAD", root) or not clean(root):
         raise ReleaseError("the tree changed while the tests ran: run test again")
     tested_file(version, root).write_text(
         f"{tree}\nfull {full[1]} tests, {full[3]} skipped; slow {slow[1]} tests, "
-        f"{slow[3]} skipped\n", encoding="utf-8")
+        f"{slow[3]} skipped; e2e {e2e[1]} tests, {e2e[3]} skipped\n", encoding="utf-8")
     say(f"passed on tree {tree[:12]} (recorded in {tested_file(version, root).name})")
     return 0
 
@@ -472,17 +477,24 @@ def highlights_of(version: str, root: Path = ROOT) -> list[str]:
 
 
 def main_commit(version: str, root: Path = ROOT, *, source: str = "HEAD",
-                main: str = "main") -> str:
+                main: str = "main", co_authors: tuple[str, ...] = ()) -> str:
     """The release commit: ``source``'s tree (the development branch checked out) with ``main``
     as its only parent (main's log is the releases only), its message the release's
-    highlights, the author from git config. ``main`` is moved to it; one there already with
-    that tree is kept."""
+    highlights, the author from git config, and a ``Co-authored-by:`` trailer for each of
+    ``co_authors`` ("Name <email>": a contributor whose commits on the development branch never
+    reach GitHub is credited there). ``main`` is moved to it; one there already with that tree
+    is kept."""
     tree = tree_of(source, root)
     if tree_of(main, root) == tree:
         say(f"{main} already holds this tree: {git('rev-parse', '--short', main, root=root)}")
         return git("rev-parse", main, root=root)
     message = f"NMS Savecraft {version}\n\n" + "\n".join(
         f"- {h}" for h in highlights_of(version, root)) + "\n"
+    for who in co_authors:
+        if not re.fullmatch(r"[^<>\n]+ <[^<>\s@]+@[^<>\s]+>", who):
+            raise ReleaseError(f"--co-author wants 'Name <email>', not {who!r}")
+    if co_authors:
+        message += "\n" + "".join(f"Co-authored-by: {who}\n" for who in co_authors)
     done =subprocess.run(["git", "commit-tree", tree, "-p", main, "-F", "-"], cwd=root,
                           input=message, text=True, encoding="utf-8", capture_output=True)
     if done.returncode != 0:
@@ -656,7 +668,7 @@ def stage_kits(args, root: Path = ROOT, *, locked: bool = True) -> int:
     core_wheel = Path(args.core_wheel)
     if not core_wheel.is_file():
         raise ReleaseError(f"no core wheel at {core_wheel}")
-    commit = main_commit(version, root)
+    commit = main_commit(version, root, co_authors=tuple(getattr(args, "co_author", None) or ()))
 
     def go():
         build_kits(version, commit, args, root)
@@ -724,6 +736,8 @@ def parser() -> argparse.ArgumentParser:
 
     def kit_args(p):
         p.add_argument("--core-wheel", required=True)
+        p.add_argument("--co-author", action="append", default=[],
+                       help="'Name <email>' credited on the release commit (repeatable)")
         p.add_argument("--gamedata", default=os.environ.get("NMS_SAVECRAFT_TEST_GAMEDATA"),
                        required=not os.environ.get("NMS_SAVECRAFT_TEST_GAMEDATA"))
     p = sub.add_parser("test", help="full and slow suites on this tree")

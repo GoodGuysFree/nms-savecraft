@@ -7,11 +7,18 @@ arrow with the hourglass and the window still answers. Either way a moving bar s
 status bar's words. Made-up saves; no real dialog."""
 from __future__ import annotations
 
+import sys
+
 from nms_save_vault.core import testing
 
-from nms_savecraft.gui import actions
+from nms_savecraft.gui import actions, waiting
 
 from .test_gui import app, applied, editable, pump, world  # noqa: F401 - the fixtures
+
+
+#: The pointer while work goes on away from the window: Windows' "app starting"; Tk has none
+#: elsewhere, where the watch is shown (waiting.STARTING, waiting.WAIT).
+BUSY = waiting.STARTING if sys.platform == "win32" else waiting.WAIT
 
 
 def _held(app) -> bool:
@@ -49,7 +56,7 @@ def test_reading_the_saves_again_shows_it_but_the_window_still_answers(app):
     sample()
     assert pump(app, lambda: not app._loading and seen)
     app.update()
-    assert seen[0] == {"held": False, "bar": True, "cursor": "starting"}
+    assert seen[0] == {"held": False, "bar": True, "cursor": BUSY}
     assert pump(app, lambda: _shown(app) == {"held": False, "bar": False, "cursor": ""})
 
 
@@ -90,7 +97,7 @@ def test_history_reading_what_changed_shows_it_too(app, tmp_path, monkeypatch):
     try:
         assert page.what_pending is not None
         app.indicate()
-        assert _shown(app) == {"held": False, "bar": True, "cursor": "starting"}
+        assert _shown(app) == {"held": False, "bar": True, "cursor": BUSY}
     finally:
         release.set()
     assert pump(app, lambda: page.what_pending is None)

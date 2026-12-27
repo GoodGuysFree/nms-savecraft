@@ -31,7 +31,7 @@ from . import learning
 from .learning import choose_kinds
 from .widgets import (centre_over, closes_on_escape, command_click_toggles, key_words,
                       native_dialog, px, wrap_to)
-from .waiting import wait_cursor
+from .waiting import counted, wait_cursor
 
 log = logging.getLogger(__name__)
 TITLE = "NMS Savecraft"
@@ -161,9 +161,12 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
     # the window's background read steps aside meanwhile: one Python runs both
     # (a first start after an update: "4 or 5 seconds per ship")
     quiet = getattr(app, "quiet", None)
+    gate = getattr(app, "save_gate", None)
 
     def run() -> None:
         try:
+            if gate is not None:
+                gate.drained()          # a read off the window's thread under way ends first
             if quiet is None:
                 box["result"] = work()
             else:
@@ -178,6 +181,7 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
     app.busy_why = why if why else (was_why if was else "")
     _indicate(app)                          # the hourglass at once, before the work starts
     app.set_status(text)
+    began, turns = time.perf_counter(), 0
     try:
         worker.start()
         while worker.is_alive():
@@ -185,9 +189,14 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
                 app.update()
             except tk.TclError:             # the window went away: wait for the write
                 break
+            turns += 1
             worker.join(0.02)
     finally:
         worker.join()                       # never let go of the write before it ends
+        took = time.perf_counter() - began
+        if took >= 1.0:
+            timing.log.info("busy %.1fs, %d turns of the window meanwhile: %s", took, turns,
+                            text)
         app.working = was
         app.busy_why = was_why
         _indicate(app)
@@ -212,9 +221,12 @@ def _looking(app, text: str, work: Callable[[], object]) -> object:
     waits, :func:`_working` says why; the window does not close), the arrow with the hourglass
     and the status bar's words, the window's own reads not stepping aside."""
     box: dict = {}
+    gate = getattr(app, "save_gate", None)
 
     def run() -> None:
         try:
+            if gate is not None:
+                gate.drained()          # it may finish a write: a read under way ends first
             box["result"] = work()
         except BaseException as exc:  # noqa: BLE001 - handed to the Tk thread as it was
             box["error"] = exc
@@ -251,10 +263,25 @@ def _looking(app, text: str, work: Callable[[], object]) -> object:
     return box.get("result")
 
 
+def when_free(app, show: Callable[[], object]) -> None:
+    """``show()`` (a box) now, or once no change is made or checked (App.when_free): a box
+    opened from a timer or a key in the middle of a change kept it from ending until the box
+    was closed."""
+    later = getattr(app, "when_free", None)
+    if later is None or not (getattr(app, "working", False) or getattr(app, "checking", False)):
+        show()
+    else:
+        later(show)
+
+
 def tell_settled(app) -> list[str]:
     """Say what the vault settled by itself (a write cut off by a closed program or a power-out,
     ended or finished at the next look), each once (never settled in
-    silence); what was said."""
+    silence); what was said. Inside another change or look (a nested one ended), said once
+    that ends instead."""
+    if getattr(app, "working", False) or getattr(app, "checking", False):
+        when_free(app, lambda: tell_settled(app))
+        return []
     texts = writer.take_settled()
     if texts:
         try:
@@ -289,14 +316,25 @@ def _indicate(app) -> None:
 @contextmanager
 def change(app):
     """A change, from its first question to its last: no other change, no read of the
-    saves and no closing until it ends (a read asked meanwhile runs once, after it)."""
+    saves and no closing until it ends (a read asked meanwhile runs once, after it). One
+    inside another leaves the window working when it ends: only the outer one lets go."""
+    was = getattr(app, "working", False)
     app.working = True
     _indicate(app)
+    began = time.perf_counter()
     try:
-        yield
+        with counted() as meanwhile:
+            yield
     finally:
-        app.working = False
+        took = time.perf_counter() - began
+        if took >= 1.0 or meanwhile:
+            top = ", ".join(f"{name} x{n}" for name, n in meanwhile.most_common(5))
+            timing.log.info("change ended in %.1fs; %d handlers of the window ran meanwhile%s",
+                            took, sum(meanwhile.values()), f" ({top})" if top else "")
+        app.working = was
         _indicate(app)
+        if was:
+            return
         try:
             _show_kept(app)
         except tk.TclError:
@@ -356,7 +394,37 @@ def _working(app) -> bool:
         app.set_status("Savecraft is checking for a change that stopped part-way; try again "
                        "in a moment.")
         return True
+    if getattr(app, "vault_jobs", 0) > 0:
+        # its own thread writes the vault (a thinning left part-way, the storage part of a
+        # write tried again): a change would write it at the same time
+        app.set_status(VAULT_BUSY)
+        return True
     return False
+
+
+#: Said when a change waits for Savecraft's own work on the vault.
+VAULT_BUSY = "Savecraft is finishing work on the vault; try again in a moment."
+
+
+def after_write(app, fn: Callable[[], object]) -> bool:
+    """Whether a change is made or checked now: then ``fn()`` runs once it ends, once however
+    often it was asked (a save box changed meanwhile, by the keyboard, the mouse wheel or its
+    list, read the save beside the write)."""
+    if not (getattr(app, "working", False) or getattr(app, "checking", False)):
+        return False
+    waiting = getattr(app, "_after_write", None)
+    if waiting is None:
+        waiting = app._after_write = set()
+    if fn in waiting:
+        return True
+    waiting.add(fn)
+    _working(app)                       # said in the status bar
+
+    def run() -> None:
+        waiting.discard(fn)
+        fn()
+    when_free(app, run)
+    return True
 
 
 def _shown_old(app) -> bool:
@@ -404,8 +472,12 @@ def run_move(app, source: Place, target: Place, build, *,
 
 def _hold(app, places: list[Place], make, reads: tuple = (),
           into: tuple | None = None, title: str = "") -> held.Change | None:
+    what = title or "a change"
     if _working(app):
+        timing.log.info("change asked while another is made, refused: %s", what)
         return None
+    timing.log.info("change started: %s (%d save%s)", what, len(places),
+                    "" if len(places) == 1 else "s")
     if mixes_platforms(app, places):
         messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app)
         return None
@@ -1208,8 +1280,16 @@ def finish_storage_later(app, vault, left, tries: int = 0, key: int | None = Non
         pending[key] = (vault, left)
     elif key not in pending:
         return                          # finished meanwhile (an undo or the close did)
-    vault, left = pending[key]
+    if getattr(app, "working", False) or getattr(app, "checking", False):
+        # never beside a change: its write has a storage part of its own (storage.around_write)
+        app.after(STORAGE_WAIT_MS, lambda: finish_storage_later(app, vault, left, tries, key))
+        return
+    entry = pending[key]
+    vault, left = entry
     box: dict = {}
+    flying = _in_flight(app)
+    flying.add(key)
+    app.vault_jobs = getattr(app, "vault_jobs", 0) + 1     # no change starts meanwhile
 
     def work() -> None:
         box["left"] = storage.finish(vault, left)
@@ -1220,8 +1300,10 @@ def finish_storage_later(app, vault, left, tries: int = 0, key: int | None = Non
         if worker.is_alive():
             app.after(100, look)
             return
-        if key not in pending:
-            return
+        flying.discard(key)
+        app.vault_jobs = max(0, getattr(app, "vault_jobs", 1) - 1)
+        if pending.get(key) is not entry:
+            return                      # settled or replaced meanwhile: that result stands
         still = box.get("left", left)
         if not still:
             pending.pop(key, None)
@@ -1235,14 +1317,31 @@ def finish_storage_later(app, vault, left, tries: int = 0, key: int | None = Non
                       lambda: finish_storage_later(app, vault, still, tries - 1, key))
             return
         pending.pop(key, None)
-        messagebox.showinfo("Storage busy", storage.left_words(still), parent=app)
+        when_free(app, lambda: messagebox.showinfo("Storage busy", storage.left_words(still),
+                                                   parent=app))
     app.after(100, look)
 
 
+def _in_flight(app) -> set:
+    """The keys of :func:`_pending` a background try works on now."""
+    found = getattr(app, "storage_in_flight", None)
+    if found is None:
+        found = app.storage_in_flight = set()
+    return found
+
+
+#: How often a background try of a storage part looks again while a change is made (ms).
+STORAGE_WAIT_MS = 300
+
+
 def _finish_pending(app) -> None:
-    """Every write's storage part still waiting, tried once now under the busy pointer."""
+    """Every write's storage part still waiting, tried once now under the busy pointer; one a
+    background try works on now is left to it."""
     pending = _pending(app)
+    flying = _in_flight(app)
     for key, (vault, left) in list(pending.items()):
+        if key in flying:
+            continue
         try:
             still = busy(app, "Finishing the storage...",
                          lambda v=vault, lf=left: storage.finish(v, lf))
@@ -1828,6 +1927,20 @@ def duplicate_save(app, place: Place) -> api.WriteResult | None:
             f"Duplicate {name} into slot {slot} as a new playthrough?\n\n{DUPLICATE_NOTE}",
             icon=messagebox.QUESTION, default=messagebox.CANCEL, parent=app,
             ok="Duplicate", cancel="Cancel"):
+        return None
+    # the questions above let the window run: a write that stopped part-way may have been
+    # settled meanwhile, or a change begun, and the slot taken
+    if _working(app):
+        return None
+    try:
+        with wait_cursor(app):
+            still = writer.empty_slots(place.folder)
+    except (OSError, ValueError):
+        still = []
+    if slot not in still:
+        messagebox.showinfo("Duplicate as a new playthrough",
+                            f"Slot {slot} is not empty any more, so nothing was copied. "
+                            "Try again to pick an empty slot.", parent=app)
         return None
     folders = app.folders
     with change(app):
@@ -4903,6 +5016,26 @@ def go_there(app, copy) -> None:
         run_edit(app, copy.place, lambda root: goto.go_there(
             root, goto.place_at(root, copy.asset.where), travel.active_context(root), data),
             marks=(goto.PLAYER_MARK.get(context, goto.PLAYER_MARK["base"]),), title="Go there")
+
+
+def go_to_dig(app, place: Place, dig, part: str):
+    """Go there to a dig the Terrain page lists (goto.to_dig): the player of the game the save
+    loads arrives at it; held like any change, written by Apply All Changes."""
+    if _shown_old(app):
+        return None
+    data = app.snapshot.data if app.snapshot is not None else None
+
+    def build(root):
+        context = travel.active_context(root)
+        return goto.to_dig(root, dig, part, context, data)
+    context = "base"
+    live = getattr(app.snapshot, "live", None)
+    facts = next((s.facts for s in (live.saves if live is not None else ())
+                  if s.place == place), None)
+    context = (getattr(facts, "player", None) or {}).get("context", context)
+    return run_edit(app, place, build,
+                    marks=(goto.PLAYER_MARK.get(context, goto.PLAYER_MARK["base"]),),
+                    title="Go there")
 
 
 def go_to_system(app, copy) -> None:

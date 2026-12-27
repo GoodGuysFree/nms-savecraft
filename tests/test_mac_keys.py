@@ -60,6 +60,11 @@ def test_the_words_say_command_on_a_mac(root, monkeypatch):
                                              "⌘ or Shift, Ctrl+Space")
 
 
+def _command(sequence: str) -> str:
+    """``sequence``'s Command one; Tk 9 spells <Control-Key--> as <Control-Key-minus>."""
+    return sequence.replace("Control-", "Command-").replace("-Key-->", "-Key-minus>")
+
+
 def _bound(widget, sequences, tag=None):
     return [s for s in sequences if (widget.bind_class(tag, s) if tag else widget.bind_all(s))]
 
@@ -71,11 +76,11 @@ def test_every_ctrl_key_of_the_window_works_with_command_on_a_mac(mac, app):  # 
     app.update()
     ctrl = [s for s in app.bind_all() if "Control-" in s]
     assert ctrl                                     # Ctrl+Z, zoom, Ctrl+C/V of the pages
-    missing = [s for s in ctrl if not app.bind_all(s.replace("Control-", "Command-"))]
+    missing = [s for s in ctrl if not app.bind_all(_command(s))]
     assert missing == []
     tree_keys = [s for s in app.bind_class("Treeview") if "Control-" in s]
     assert tree_keys and [s for s in tree_keys if not app.bind_class(
-        "Treeview", s.replace("Control-", "Command-"))] == []
+        "Treeview", _command(s))] == []
     grid = app.pages["inventories"].canvas
     assert grid.bind("<Command-space>") and grid.bind("<Command-Up>")
 

@@ -521,18 +521,24 @@ class ShipSlotsPage(ttk.Frame):
         return self._read_for[0] if self._read_for else None
 
     def _picked(self) -> None:
+        if actions.after_write(self.app, self._picked):
+            return                      # read once the change being written ends
         if self.chosen() != self._read_place():
             self.app.step()             # another save: a step Back returns from (need 29)
         self.app.pick_save(self.chosen())
         self._save_chosen()
 
     def _version_picked(self) -> None:
+        if actions.after_write(self.app, self._version_picked):
+            return                      # read once the change being written ends
         if not self._read_for or self.version_box.current() != self._read_for[1]:
             self.app.step()
         self.read()
 
     def _game_picked(self) -> None:
         """The main game or the expedition of the save shown: a step Back returns from."""
+        if actions.after_write(self.app, self._game_picked):
+            return                      # read once the change being written ends
         place = self._read_place()
         game = next((k for k, v in GAMES.items() if v == self.game_box.get()), None)
         if place is None or game is None or game == self.context:

@@ -13,6 +13,7 @@ from .test_gui import close
 from .test_unlock_held import _held_unlock, quiet  # noqa: F401 - the fixture
 from .test_unlock_rewards import _window, world  # noqa: F401 - the fixture
 from nms_savecraft.gui.widgets import entry_state  # a greyed entry, as the user sees it
+from nms_savecraft.gui.widgets import right_buttons
 
 
 def _labels(menu):
@@ -94,6 +95,7 @@ def test_a_right_click_on_nothing_offers_nothing(world, tmp_path):
         try:
             page = window.show("changes")
             assert _labels(page.row_menu(page.tree, "")) == []
-            assert page.tree.bind("<Button-3>") and page.held_tree.bind("<Button-3>")
+            right = right_buttons(page.tree)[0]         # this system's right-click
+            assert page.tree.bind(right) and page.held_tree.bind(right)
         finally:
             close(window)

@@ -387,6 +387,22 @@ class StoragePage(ttk.Frame):
             itemactions.tip(note, INACCURATE_WHY)
 
     def _show_card(self) -> None:
+        """The selected row's card. One asked for while it is built (its rows are measured
+        after update_idletasks, which runs what was queued meanwhile) waits for it: built inside
+        it, it destroyed the rows the first still measured ("bad window path name")."""
+        if getattr(self, "_card_building", False):
+            self._card_again = True
+            return
+        self._card_building, self._card_again = True, False
+        try:
+            self._show_card_now()
+        finally:
+            self._card_building = False
+        if self._card_again:
+            self._card_again = False
+            self.after_idle(self._show_card)
+
+    def _show_card_now(self) -> None:
         into = self.card
         for w in into.winfo_children():
             w.destroy()

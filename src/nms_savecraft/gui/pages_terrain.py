@@ -5,7 +5,8 @@ meters (base areas, edits in base areas, terrain edits, terrain areas), the chan
 ticked one by one or "Tick recommended", their effect counted before anything is written, and
 "Add ticked to Changes": ONE held change for all of them, written by Apply All Changes like any
 other. Under them, stacked: other players' bases the save keeps with the terrain copied from
-them (removed only together, a held change too), and a read-only table by planet.
+them (removed only together, a held change too), the digs your bases keep away from their
+buildings with Go there on each (a held change), and a read-only table by planet.
 
 Words: "base areas" are protected terrain buffers, "terrain areas" buffers, "terrain edits"
 edits; the technical words are in the tooltips."""
@@ -19,7 +20,7 @@ from nms_save_vault.core import api
 
 from .. import loadline, present, saveindex, terrainstore, travel, writer
 from ..edits import EditError
-from . import actions, messagebox, savelist
+from . import actions, listmenus, messagebox, savelist
 from .itemactions import tip
 from .scrolling import Scrolled
 from .waiting import waits
@@ -42,8 +43,9 @@ METERS = (
      "them: the ground pokes through. (The game calls them protected terrain buffers.)",
      terrainstore.BUFFERS, terrainstore.GATE_BUFFERS),
     ("protected_edits", "Edits in base areas",
-     "How many changes to the ground those base areas hold. At 23,000 new base parts also "
-     "stop flattening the ground. These are changes to the ground, not base parts.",
+     "How many changes to the ground those base areas hold. Around 23,000, new base parts "
+     "are expected to stop flattening the ground too (not yet tried in the game). These are "
+     "changes to the ground, not base parts.",
      terrainstore.EDITS, terrainstore.GATE_EDITS),
     ("edits", "Terrain edits",
      "Every change to the ground this save remembers: holes you dug, ground you flattened, "
@@ -59,7 +61,7 @@ METERS = (
 )
 #: What to know of each change, in a line.
 KNOW = {"repeats": "the same change stored twice or more; the ground looks the same",
-        "orphans": "left behind by bases you deleted; the ground looks the same",
+        "orphans": "kept for bases you no longer have; the ground looks the same",
         "merge": "fewer, larger base areas; the ground looks the same",
         "far": "holes you dug far from your bases fill back in",
         "repack": "fewer, larger patches; the ground looks the same",
@@ -68,6 +70,48 @@ NOTHING = {"repeats": "none found", "orphans": "none found", "merge": "none to m
            "far": "none found", "repack": "none to repack", "near": "none found"}
 PART_TIP = ("A save that played an expedition keeps the expedition's world apart from the "
             "main game's. Each remembers its own changes to the ground, with its own limits.")
+DIGS_TITLE = "Digs away from your bases' buildings"
+DIGS_ABOUT = ("Some holes and mounds you made with the Terrain Manipulator near a base are kept "
+              "for good, as base areas, and they stay kept even after you delete the base "
+              "(tested in the game). Here are the kept ones away from the buildings, which are "
+              "hard to find. Go there "
+              "takes you to one. To fill a hole back in, use the Terrain Manipulator's Restore "
+              "mode there, on all of it: a hole restored whole is gone from the save, and when "
+              "it was all its base area held, that base area is freed (tested in the game). "
+              "Restoring only the top of a deep hole leaves the rest dug underneath: restore a "
+              "deep hole from the bottom up.")
+DIGS_TIP = ("Changes to the ground made with the Terrain Manipulator inside base areas, more "
+            "than 20 u from every part of your bases. Changes that lie close together are "
+            "one dig.")
+DELETED = "Left by a deleted base"
+GO_TIP = ("Puts a trip on the Changes page: when you load the save, you stand at the dig. For "
+          "ground a deleted base left, you arrive in your ship above it and fly down. The "
+          "save is changed only when you click Apply All Changes. Tested in the game for a dig "
+          "a base keeps (you land about 2 u from it); for ground a deleted base left, not yet "
+          "tried.")
+#: Each column of the digs table, and its tooltip.
+DIG_TIPS = {
+    "base": "The base the dig belongs to: the nearest base of yours, within 1,050 u.",
+    "planet": "The planet the dig is on.",
+    "distance": "How far it is from the base, along the ground (the game's u, about a metre "
+                "each).",
+    "direction": "Which way it is from the base: north is towards the planet's north pole, "
+                 "as the game's latitude shows.",
+    "latlong": "Its latitude and longitude, as the game shows them in the ship and in the "
+               "Analysis Visor.",
+    "edits": "How many changes to the ground it holds.",
+    "frees": "Whether restoring all of this dig frees a base area: yes when the dig is all its "
+             "base area holds (tested in the game). Where the area also keeps other changes, "
+             "the area stays.",
+}
+FREES_NOTE = "Restoring all of these digs, each one whole, frees {n} base area{s}."
+
+
+def frees_words(n: int) -> str:
+    """The digs table's "Frees a base area" cell."""
+    return "No" if not n else "Yes" if n == 1 else f"Yes, {n}"
+
+
 HOLD_TIP = ("Puts the ticked changes on the Changes page, as one change. The save is changed "
             "only when you click Apply All Changes; until then you can take it back there.")
 
@@ -123,6 +167,7 @@ class TerrainPage(ttk.Frame):
         self.parts: tuple = (MAIN,)
         self._note = ""
         self._planets: list = []
+        self._digs: list = []
         self._labels: dict = {}
         self._played = MAIN
         self._build()
@@ -259,6 +304,35 @@ class TerrainPage(ttk.Frame):
         ttk.Label(foot2, text="   A base always goes together with its ground, never one "
                               "without the other.", style="Muted.TLabel").pack(side="left")
 
+        self.digs_head = ttk.Label(body, text=DIGS_TITLE, font=self.app.f["h2"])
+        self.digs_head.pack(anchor="w", pady=(16, 4))
+        tip(self.digs_head, DIGS_TIP)
+        about = ttk.Label(body, style="Muted.TLabel", justify="left", text=DIGS_ABOUT)
+        about.pack(fill="x")
+        wrap_to(about, body, pad=px(self, 24))
+        frame, self.digs = scrolled_tree(body, [("base", "Base", 260), ("planet", "Planet", 220),
+                                                ("distance", "Distance", 90),
+                                                ("direction", "Direction", 90),
+                                                ("latlong", "Latitude, longitude", 140),
+                                                ("edits", "Changes", 80),
+                                                ("frees", "Frees a base area", 120)], height=6)
+        for col in ("distance", "direction", "latlong", "edits", "frees"):
+            self.digs.column(col, anchor="center")
+        frame.pack(anchor="w", pady=(4, 0))
+        make_sortable(self.digs)
+        for col, words in DIG_TIPS.items():
+            cell_tips(self.digs, col, lambda iid, w=words, c=col: self._dig_tip(iid, c, w))
+        listmenus.on_right(self.digs, self._dig_menu)
+        self.digs.bind("<Double-Button-1>", self._dig_double, add="+")
+        self.digs.bind("<<TreeviewSelect>>", lambda e: self._buttons(), add="+")
+        foot3 = ttk.Frame(body)
+        foot3.pack(fill="x", pady=(6, 0))
+        self.go_btn = ttk.Button(foot3, text="Go there", command=self.go_to_dig)
+        self.go_btn.pack(side="left")
+        tip(self.go_btn, GO_TIP)
+        self.frees_note = ttk.Label(foot3, text="", style="Muted.TLabel")
+        self.frees_note.pack(side="left", padx=(12, 0))
+
         planets_head = ttk.Label(body, text="By planet", font=self.app.f["h2"])
         planets_head.pack(anchor="w", pady=(16, 4))
         tip(planets_head, "Each planet where this save remembers changes to the ground: your "
@@ -314,13 +388,15 @@ class TerrainPage(ttk.Frame):
 
     def on_zoom(self) -> None:
         """The text grew or shrank: each table fits it again (review 3 G1)."""
-        for tree in (self.tree, self.bases, self.planets):
+        for tree in (self.tree, self.bases, self.digs, self.planets):
             fit_columns(tree)
 
     def on_read_only(self) -> None:
         self._buttons()
 
     def _picked(self) -> None:
+        if actions.after_write(self.app, self._picked):
+            return                      # read once the change being written ends
         self._held_note = ""            # it was said of the save before (G3)
         self.app.pick_save(self._chosen())
         self.read()
@@ -342,6 +418,7 @@ class TerrainPage(ttk.Frame):
         """Read the chosen save as held now, and work out its part."""
         place, snap = self._chosen(), self.snap
         self.planner, self.items, self.others, self._planets = None, {}, [], []
+        self._digs = []
         if place is None or snap is None:
             self._note = "No save Savecraft changes is here."
             self._fill()
@@ -363,10 +440,13 @@ class TerrainPage(ttk.Frame):
             items = {i.key: i for i in planner.items()}
             others = [o for o in planner.others() if o.edits]
             planets = planner.planets()
+            digs = planner.digs()
             labels = {a: planet_label(root, data, a, elsewhere)
-                      for a in {p.address for p in planets} | {o.address for o in others}}
+                      for a in {p.address for p in planets} | {o.address for o in others}
+                      | {d.address for d in digs}}
             return root, parts, context, planner, "", {"items": items, "others": others,
                                                        "planets": planets, "labels": labels,
+                                                       "digs": digs,
                                                        "played": travel.active_context(root)}
 
         try:
@@ -384,6 +464,7 @@ class TerrainPage(ttk.Frame):
         self.items = found.get("items", {})
         self.others = found.get("others", [])
         self._planets = found.get("planets", [])
+        self._digs = found.get("digs", [])
         self._labels = found.get("labels", {})
         self._played = found.get("played", "base")
         self._fill()
@@ -420,6 +501,7 @@ class TerrainPage(ttk.Frame):
         self._show_ticks()
         fit_columns(self.tree)          # once a fill, not at every tick (review 3 G6)
         self._fill_others()
+        self._fill_digs()
         self._fill_planets()
 
     def _band(self, now) -> None:
@@ -569,6 +651,9 @@ class TerrainPage(ttk.Frame):
                                   "Remove ticked bases with their terrain...")
         self.remove_btn.state(["!disabled"] if n and not ro else ["disabled"])
         tip(self.remove_btn, GAME_RUNS if ro else "" if n else "tick a base first")
+        why = self._go_why()
+        self.go_btn.state(["disabled"] if why else ["!disabled"])
+        tip(self.go_btn, why or GO_TIP)
 
     def _say_pending(self) -> None:
         """Choices ticked in any save or part that are no change yet: the page list marks the
@@ -613,11 +698,12 @@ class TerrainPage(ttk.Frame):
                        f"change, saved again and again. Most come from the ground copied from "
                        f"other players' bases you visited. Savecraft keeps one of each, so the "
                        f"ground looks exactly the same.",
-            "orphans": f"When you delete a base, the game forgets most of its changes to the "
-                       f"ground, but holes dug near it with the Terrain Manipulator stay kept "
-                       f"for good, and still count as base areas. {b} such "
-                       f"{'areas are' if b != 1 else 'area is'} far from every base you have "
-                       f"now. Savecraft leaves the ground as it is, but stops counting "
+            "orphans": f"Changes to the ground a base made can stay kept for good after the "
+                       f"base is gone, and still count as base areas. (When you delete a base "
+                       f"now, the game keeps the holes dug near it with the Terrain "
+                       f"Manipulator; older ones can also hold the ground under its floors.) "
+                       f"{b} such {'areas are' if b != 1 else 'area is'} far from every base "
+                       f"you have now. Savecraft leaves the ground as it is, but stops counting "
                        f"{'them' if b != 1 else 'it'} as base areas. Tested in game: new "
                        f"floors flatten the ground again afterwards.",
             "merge": f"Base areas that lie close together on one planet are joined into fewer, "
@@ -769,6 +855,69 @@ class TerrainPage(ttk.Frame):
             self.base_ticks.pop((place, context), None)
             self.read()
         return made
+
+    # --- digs away from the buildings -------------------------------------------------------------
+
+    def _fill_digs(self) -> None:
+        self.digs.delete(*self.digs.get_children())
+        for n, d in enumerate(self._digs if self.planner is not None else []):
+            lat, lon = d.latlong
+            self.digs.insert("", "end", iid=f"d{n}", values=(
+                d.base or DELETED, self._labels.get(d.address, ""),
+                "" if d.distance is None else f"{d.distance:,.0f} u", d.direction,
+                f"{lat:+.2f}, {lon:+.2f}", _n(d.edits), frees_words(d.frees)))
+        self.digs_head.configure(text=f"{DIGS_TITLE} ({len(self._digs)})")
+        freed = sum(d.frees for d in self._digs) if self.planner is not None else 0
+        self.frees_note.configure(text=FREES_NOTE.format(n=freed, s="" if freed == 1 else "s")
+                                  if freed else "")
+        if hasattr(self.digs, "sorter"):
+            self.digs.sorter.again()
+        fit_columns(self.digs)
+
+    def _dig_of(self, iid: str):
+        n = int(iid[1:]) if iid.startswith("d") and iid[1:].isdigit() else -1
+        return self._digs[n] if 0 <= n < len(self._digs) else None
+
+    def _dig_tip(self, iid: str, column: str, words: str) -> str:
+        d = self._dig_of(iid)
+        if d is not None and column in ("base", "distance", "direction") and not d.base:
+            return ("Ground a base you deleted left behind; the game keeps no name for that "
+                    "base." + (f" Distance and direction are from your base '{d.near}'."
+                               if d.near and d.distance is not None else ""))
+        return words
+
+    def chosen_dig(self):
+        sel = self.digs.selection()
+        return self._dig_of(sel[0]) if len(sel) == 1 else None
+
+    def _go_why(self) -> str:
+        if getattr(self.app, "read_only", False):
+            return GAME_RUNS
+        return "" if self.chosen_dig() is not None else "Select a dig first."
+
+    def _dig_menu(self, iid: str):
+        listmenus.pick(self.digs, iid)
+        menu = listmenus.menu_of(self.digs)
+        why = self._go_why()
+        listmenus.entry(menu, "Go there", self.go_to_dig, not why, why)
+        return menu
+
+    def _dig_double(self, event) -> str | None:
+        if self.digs.identify_region(event.x, event.y) not in ("cell", "tree"):
+            return None
+        iid = self.digs.identify_row(event.y)
+        if self._dig_of(iid) is not None:
+            self.digs.selection_set(iid)
+            self.go_to_dig()
+            return "break"
+        return None
+
+    def go_to_dig(self):
+        """Go there to the dig selected: a held change (actions.go_to_dig)."""
+        place, dig = self._chosen(), self.chosen_dig()
+        if place is None or dig is None or self._go_why():
+            return None
+        return actions.go_to_dig(self.app, place, dig, self.context)
 
     def _fill_planets(self) -> None:
         self.planets.delete(*self.planets.get_children())

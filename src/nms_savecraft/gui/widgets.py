@@ -2194,7 +2194,51 @@ def popup(menu: tk.Menu, x: int, y: int) -> None:
                     and str(menu.entrycget(i, "foreground")) == grey:
                 greyed.add(i)           # greyed when last shown, and still as it was made
     menu.greyed = greyed
+    if _change_under_way(menu):
+        return
     menu.tk_popup(x, y)
+
+
+#: Said when a window was open while the saves were read again (an editor's Change).
+READ_MOVED = ("Savecraft read your saves again while this window was open, so what it showed "
+              "may be out of date. Nothing was changed: open it again to make the change.")
+
+
+def read_mark(app) -> tuple:
+    """What the window shows now, as :func:`read_moved` compares it: the read's number and the
+    changes held, save by save."""
+    held = getattr(app, "held", None)
+    try:
+        stamp = held.stamp() if held is not None else None
+    except Exception:  # noqa: BLE001 - a stamp is a comparison only
+        stamp = None
+    return getattr(app, "_generation", None), stamp
+
+
+def read_moved(app, mark: tuple, title: str) -> bool:
+    """Whether the saves were read again, or the changes held changed, since ``mark``
+    (:func:`read_mark`, when a window opened): said then. A window open meanwhile lets the
+    window's reads run (the game saved, a held change was dropped), and a change made from what
+    it showed could be made from a save that is no longer so."""
+    if read_mark(app) == mark:
+        return False
+    from . import messagebox
+    messagebox.showinfo(title, READ_MOVED, parent=app)
+    return True
+
+
+def _change_under_way(widget: tk.Misc) -> bool:
+    """Whether the main window makes or checks a change now (said in its status bar): a menu
+    opened then (Windows' menus hold the window's thread until they close) kept the change
+    from ending while it was open."""
+    try:
+        app = widget._root()
+    except (tk.TclError, AttributeError):
+        return False
+    if not (getattr(app, "working", False) or getattr(app, "checking", False)):
+        return False
+    from . import actions
+    return actions._working(app)
 
 
 def entry_state(menu: tk.Menu, i: int) -> str:

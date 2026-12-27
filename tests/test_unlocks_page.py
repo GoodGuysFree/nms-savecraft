@@ -162,7 +162,8 @@ def test_one_kind_is_picked_at_a_time(page):
     """Ctrl+click picked a second kind, both highlighted, the rows the first's."""
     _pick(page, "season")
     # what Ctrl+click does once it found the row clicked (Tk's ttk/treeview.tcl)
-    page.kinds.tk.call("ttk::treeview::SelectOp", page.kinds, "glyphs", "toggle")
+    cell = ("",) if str(page.kinds.tk.call("info", "patchlevel")).startswith("9") else ()
+    page.kinds.tk.call("ttk::treeview::SelectOp", page.kinds, "glyphs", *cell, "toggle")
     page.update()
     assert page.kinds.selection() == ("glyphs",) == (page.kind,)
     assert {page.tree.set(i, "kind") for i in page.tree.get_children()} == {"Portal glyphs"}

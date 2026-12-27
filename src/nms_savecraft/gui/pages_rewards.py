@@ -239,6 +239,8 @@ class RewardsPage(ttk.Frame):
         self.read()
 
     def _picked(self) -> None:
+        if actions.after_write(self.app, self._picked):
+            return                      # read once the change being written ends
         self.app.pick_save(self._chosen())
         self.read()
 

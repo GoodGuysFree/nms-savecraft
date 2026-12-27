@@ -70,3 +70,7 @@ Left as is for 0.1.6:
   step's warnings instead of being named.
 - **On the Terrain page, Clear digs far from your bases has not been checked in the game.**
   The other five changes have been.
+
+- **Go there to ground a deleted base left may land a little off.** It puts you in your ship
+  above the spot; in one test (2026-12-27) the ship came down about 0.2 degrees of longitude
+  away, and the dig there was hard to see. Going to a dig a base keeps lands about 2 u from it.

@@ -248,6 +248,7 @@ def finish_at_start(app) -> None:
     thread = threading.Thread(target=work, name="savecraft-thinning", daemon=True)
     thread.start()
     app.side_jobs += 1                  # the vault changes under the window meanwhile
+    app.vault_jobs = getattr(app, "vault_jobs", 0) + 1     # and no change writes it beside
     app.indicate()
 
     def wait() -> None:
@@ -255,6 +256,7 @@ def finish_at_start(app) -> None:
             app.after(200, wait)
             return
         app.side_jobs -= 1
+        app.vault_jobs = max(0, getattr(app, "vault_jobs", 1) - 1)
         app.indicate()
         if "error" in box:
             log.warning("an interrupted thinning could not be finished: %s",

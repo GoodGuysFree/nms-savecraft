@@ -6,6 +6,7 @@ their sort; the both-match count, the kind counts with a platform unticked; a ke
 out of range; the window found by its class. Made-up saves; no real dialog opens."""
 from __future__ import annotations
 
+import sys
 import json
 import time
 from dataclasses import replace
@@ -38,20 +39,20 @@ needs_real = pytest.mark.skipif(REAL is None or not (REAL / "sets" / BUILD / "se
 # --- the short code as NMS Save Vault writes it -----------------------------------------------
 
 def test_a_gog_save_s_code_is_g_and_one_of_several_accounts_carries_its_number():
-    gog = Place(Path(r"C:\Users\x\AppData\Roaming\HelloGames\NMS\DefaultUser"), "steam", 9, "")
+    gog = Place(Path("C:/Users/x/AppData/Roaming/HelloGames/NMS/DefaultUser"), "steam", 9, "")
     assert api.platform_of(gog.folder) == "steam"
     assert present.place_code(gog) == "G9"
-    steam = Place(Path(r"C:\x\st_76561198000000001"), "steam", 9, "")
+    steam = Place(Path("C:/x/st_76561198000000001"), "steam", 9, "")
     assert present.place_code(steam) == "S9" and present.place_code(steam, 2) == "S2.9"
     assert present.platform_key(gog) == "gog" and present.platform_key(steam) == "steam"
 
 
 def test_two_accounts_number_steam_and_gog_apart():
     from nms_savecraft.gui import loader
-    gog = Place(Path(r"C:\g\DefaultUser"), "steam", 1, "")
-    one = Place(Path(r"C:\s\st_1"), "steam", 1, "")
+    gog = Place(Path("C:/g/DefaultUser"), "steam", 1, "")
+    one = Place(Path("C:/s/st_1"), "steam", 1, "")
     assert loader.account_numbers([gog, one]) == {}           # one Steam, one GOG: no numbers
-    two = Place(Path(r"C:\s\st_2"), "steam", 1, "")
+    two = Place(Path("C:/s/st_2"), "steam", 1, "")
     assert loader.account_numbers([one, two, gog]) == {one.folder: 1, two.folder: 2}
 
 
@@ -243,6 +244,8 @@ def test_a_kept_text_size_out_of_range_is_not_used_as_is(world, kept):
 
 # --- the open window is found by its class ----------------------------------------------------
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the open window is found through Windows' user32")
 def test_a_second_start_looks_for_savecraft_s_own_window_not_any_of_that_title(monkeypatch):
     """Its window is found by its class and its title as the window has it (with the version:
     an exact "NMS Savecraft" never matched), never a dialog of it or another program."""
@@ -282,7 +285,7 @@ def test_a_second_start_looks_for_savecraft_s_own_window_not_any_of_that_title(m
 
 
 def test_a_chip_takes_its_platform_s_colour(app):
-    gog = Place(Path(r"C:\g\DefaultUser"), "steam", 3, "")
+    gog = Place(Path("C:/g/DefaultUser"), "steam", 3, "")
     label = widgets.chip(app, app, gog)
     try:
         assert label.cget("text") == "G3" and str(label.cget("background")) == app.p["gog"]

@@ -2,6 +2,7 @@
 saves only; no real dialog opens."""
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -325,6 +326,8 @@ def test_a_place_found_on_another_planet_of_its_system_says_so():
         assert history.what(history.Change("moved", at(address, "k2"), old)) == said
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the updater script and its console flags are Windows'")
 def test_the_updater_runs_without_a_console_window(monkeypatch, tmp_path):
     """NMS Save Vault fixed this (a small console window popped up doing ping to
     127.0.0.1); Savecraft's copy still started the script with no console

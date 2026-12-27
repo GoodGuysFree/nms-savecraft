@@ -249,6 +249,9 @@ class RawView:
             return
         root, names, path = self.root, self.names, row.path
         if row.kind in ("object", "list"):      # JSON of a big part of a save takes a while
+            if getattr(self.app, "working", False) or getattr(self.app, "checking", False):
+                self._say("A change is being written; try again when it is done.")
+                return
             text = actions.busy(self.app, "Copying...",
                                 lambda: rawview.value_text(root, path, names))
             if not self.win.winfo_exists():

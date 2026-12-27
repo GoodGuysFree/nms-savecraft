@@ -204,6 +204,15 @@ def test_the_release_commit_is_history_s_tree_on_main(tmp_path):
     assert release.main_commit("0.2.0", root) == commit                    # again: the same
 
 
+def test_a_contributor_is_credited_on_the_release_commit(tmp_path):
+    root = _two_branches(tmp_path / "repo")
+    commit = release.main_commit("0.2.0", root, co_authors=("Someone <1+someone@users.noreply.github.com>",))
+    message = _git(root, "log", "-1", "--format=%B", commit)
+    assert "Co-authored-by: Someone <1+someone@users.noreply.github.com>" in message.splitlines()
+    with pytest.raises(release.ReleaseError, match="Name <email>"):
+        release.main_commit("0.2.0", _two_branches(tmp_path / "other"), co_authors=("no email",))
+
+
 def test_kits_build_only_the_tree_tested(tmp_path):
     root = _two_branches(tmp_path / "repo")
     args = type("A", (), {"core_wheel": str(tmp_path / "w.whl"), "lock": None, "who": None,

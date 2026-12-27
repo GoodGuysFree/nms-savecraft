@@ -18,7 +18,6 @@ from .test_gui import app, world  # noqa: F401 - the fixtures
     app_mod.App.show,                       # a page built and filled
     app_mod.App.open_inventory,
     app_mod.App.retheme,
-    app_mod.App.zoom,
     pages_assets.AssetsPage.refresh,        # thousands of rows, on every filter key
     pages_assets.AssetsPage._picture,       # the asset drawn pixel by pixel
     pages_inventory.InventoriesPage._fill_asset,
@@ -38,6 +37,7 @@ def test_a_slow_handler_waits_under_the_busy_pointer(method):
 
 @pytest.mark.parametrize("function", [
     app_mod.App._show_read,                 # every page fills from the new read
+    app_mod.App.zoom,                       # after it says no to a change being written
     app_mod.App._global_search,             # looks through every stack, then asks where
     app_mod.App.reload,                     # each save with changes held looked at again
     actions._member_now,                    # a folder's saves read (about 25 actions)

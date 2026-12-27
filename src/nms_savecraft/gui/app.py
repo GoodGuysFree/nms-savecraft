@@ -27,7 +27,7 @@ from .. import (__version__, clipboard, config, held, present, share, storage, u
                 writer)
 from . import messagebox
 from . import loader, theme, timing, widgets
-from .waiting import Quiet, wait_cursor, waits
+from .waiting import Quiet, SaveGate, wait_cursor, waits
 from .widgets import px, selectable_labels
 
 log = logging.getLogger(__name__)
@@ -147,6 +147,32 @@ def clip_tip(state: str, why: str) -> str:
 
 
 class App(tk.Tk):
+    # A change being made, and a look for a write that stopped part-way: each sets the gate the
+    # saves are read through off the window's thread (waiting.SaveGate) as it is set, so such a
+    # read never begins once either has (the thread never looks at the window itself).
+    @property
+    def working(self) -> bool:
+        return self.__dict__.get("_working_now", False)
+
+    @working.setter
+    def working(self, on: bool) -> None:
+        self.__dict__["_working_now"] = on
+        self._gate_now()
+
+    @property
+    def checking(self) -> bool:
+        return self.__dict__.get("_checking_now", False)
+
+    @checking.setter
+    def checking(self, on: bool) -> None:
+        self.__dict__["_checking_now"] = on
+        self._gate_now()
+
+    def _gate_now(self) -> None:
+        gate = self.__dict__.get("save_gate")
+        if gate is not None:
+            gate.close(bool(self.working or self.checking))
+
     def __init__(self, *, settings: config.Settings | None = None, folders: list[Path] | None = None,
                  vault_root: Path | None = None, cache_dir: Path | None = None,
                  history: bool = True, watch: bool = True) -> None:
@@ -208,6 +234,7 @@ class App(tk.Tk):
         self._kept_reads: deque = deque()
         # the background read steps aside while a page draws (Ship slots' pictures)
         self.quiet = Quiet()
+        self.save_gate = SaveGate()     # reads off the window's thread step aside for a change
         self._loading = False
         self._again = False
         # a light read beside the history's background read: one at a time;
@@ -342,6 +369,7 @@ class App(tk.Tk):
         self.status_label.pack(side="left")
         self._shown_busy: str | None = None
         self.side_jobs = 0              # work on a thread of its own the user waits on
+        self.vault_jobs = 0             # of those, ones that write the vault: no change starts
         self.after(120, self._indicate_tick)
         self.right = ttk.Label(status, textvariable=self.right_text, style="Status.TLabel")
         self.right.pack(side="right")
@@ -708,6 +736,42 @@ class App(tk.Tk):
             self.back_btn.state(["!disabled"] if self.backward else ["disabled"])
             self.fwd_btn.state(["!disabled"] if self.ahead else ["disabled"])
 
+    def _busy_window(self) -> str:
+        """The path of the window Tk's busy hold lays over this one."""
+        return "._Busy" if self._w == "." else f"{self._w}_Busy"
+
+    def _keys_aside(self) -> None:
+        """While a change is written the busy hold stops the mouse over the window, but not the
+        keyboard, and the busy window still carries the window's own bindings and bind_all's
+        (its bindtags end with "." and "all"): a key, the mouse wheel or a mouse's back button
+        ran a handler in the middle of the change, and a box it opened there kept the change
+        from ending until it was closed. So the busy window carries no binding, and the
+        keyboard goes to it, back to where it was when the change ends."""
+        busy = self._busy_window()
+        self._focus_before = ""
+        try:
+            self.tk.call("bindtags", busy, (busy, "Busy"))
+            # the window with the keyboard, or the one that gets it back when the main window
+            # has none now (Tk remembers it: the user may be in another program)
+            now = str(self.tk.call("focus")) or str(self.tk.call("focus", "-lastfor", self._w))
+            if now and str(self.tk.call("winfo", "toplevel", now)) == self._w:
+                self._focus_before = now        # only the main window's own: a question keeps it
+                self.tk.call("focus", busy)
+        except tk.TclError:
+            pass
+
+    def _keys_back(self) -> None:
+        before, self._focus_before = getattr(self, "_focus_before", ""), ""
+        busy = self._busy_window()
+        try:
+            now = str(self.tk.call("focus"))
+            ours = not now or str(self.tk.call("winfo", "toplevel", now)) == self._w
+            if before and ours and busy in (now, str(self.tk.call("focus", "-lastfor", self._w))) \
+                    and int(self.tk.call("winfo", "exists", before)):
+                self.tk.call("focus", before)   # never taken from another window of Savecraft
+        except tk.TclError:
+            pass
+
     def indicate(self) -> None:
         """Show that Savecraft is working (We need to start adding an hourglass
         or some symbol that things are working in various situations. Applying all changes takes
@@ -734,7 +798,9 @@ class App(tk.Tk):
             if state == "write" and not held:
                 self.tk.call("tk", "busy", "hold", self._w, "-cursor", "watch")
                 self._holds_busy = True
+                self._keys_aside()
             elif state != "write" and held and getattr(self, "_holds_busy", False):
+                self._keys_back()               # while the busy window has it still
                 self.tk.call("tk", "busy", "forget", self._w)     # its own, never a waiting one
                 self._holds_busy = False
             try:
@@ -969,18 +1035,21 @@ class App(tk.Tk):
         if what == "done":
             self._generation += 1
         self.indicate()
-        earlier, self.snapshot = self.snapshot, value
-        data = getattr(value, "data", None)
-        if data is not getattr(earlier, "data", None) or share.FIELD_NAMES is None:
-            # a refusal names a field as the Raw view does
-            from ..rawview import names_of as _names_of
-            share.FIELD_NAMES = _names_of(data).of if data is not None else None
-        self.title(with_vault(title_text(self.settings.game_data_dir()),    # the data may be new
-                              self._test_vault, self._test_saves()))
-        self.stale = self._again             # another read is due still
-        if what == "done":
-            self._retries, self._retry_at = 0, 0.0
-        with wait_cursor(self):     # every page fills from the new read: seconds on a slow PC
+        # every page fills from the new read: seconds on a slow PC. The busy pointer comes
+        # first: putting it up runs the jobs queued meanwhile (a card's fill, a zoom), and they
+        # ran against the new read while each page still had the one before
+        with wait_cursor(self):
+            earlier, self.snapshot = self.snapshot, value
+            data = getattr(value, "data", None)
+            if data is not getattr(earlier, "data", None) or share.FIELD_NAMES is None:
+                # a refusal names a field as the Raw view does
+                from ..rawview import names_of as _names_of
+                share.FIELD_NAMES = _names_of(data).of if data is not None else None
+            self.title(with_vault(title_text(self.settings.game_data_dir()),  # the data may be new
+                                  self._test_vault, self._test_saves()))
+            self.stale = self._again             # another read is due still
+            if what == "done":
+                self._retries, self._retry_at = 0, 0.0
             failed = [key for key, page in self.pages.items()
                       if not self._deliver(page, value)]
         self.set_status()
@@ -1059,14 +1128,17 @@ class App(tk.Tk):
         self._keep_place()
         self.destroy()
 
-    @waits
     def zoom(self, step: int) -> str:
         """Every text one step larger (+1), smaller (-1) or as Windows sets it (0), the table
         rows with it; kept for the next start. Says the size in the status
         bar."""
         from . import actions
-        if actions._working(self):      # keys still come while a change is written
+        if actions._working(self):      # asked before the busy pointer runs what is queued
             return "break"
+        with wait_cursor(self):
+            return self._zoom(step)
+
+    def _zoom(self, step: int) -> str:
         percent = 100 if step == 0 else self.zoom_percent + step * theme.ZOOM_STEP
         self.zoom_percent = max(theme.ZOOM_MIN, min(theme.ZOOM_MAX, percent))
         from .widgets import refit_texts

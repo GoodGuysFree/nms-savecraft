@@ -14,6 +14,7 @@ from tkinter import ttk
 from nms_save_vault.core import api
 
 from .. import edits, present, writer, xenoarena
+from . import widgets
 from . import actions, messagebox
 from .widgets import centre_over, closes_on_escape, enter_answers, px
 
@@ -47,8 +48,9 @@ def edit_companion(app, copy):
                             f"This companion cannot be read now: {actions.why(exc)}", parent=app)
         return None
     shown = present.shown_name(copy, data)
+    opened = widgets.read_mark(app)      # its window lets the window's reads run
     wanted = dialog(app, pet, shown, rules)
-    if wanted is None:
+    if wanted is None or widgets.read_moved(app, opened, "Edit companion"):
         return None
     return actions.run_edit(app, copy.place, lambda r: xenoarena.edit(
         r, pet, wanted, rules, shown=shown), marks=(pet.where,),

@@ -3,6 +3,7 @@ in temp folders, one shaped as a real save's slot; no real dialog opens (each ch
 answered here)."""
 from __future__ import annotations
 
+import sys
 from nms_savecraft.gui import messagebox
 
 import pytest
@@ -327,6 +328,9 @@ def test_a_drop_on_slots_10_to_12_lands_there_not_on_slot_1(window, monkeypatch)
         assert page._slot_at(0, 0) == slot
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="Tk on Windows' state bits: 0x0008 is Num Lock there, Command on a "
+                           'Mac')
 def test_num_lock_is_not_alt(window):
     """Tk on Windows sets 0x0008 for Num Lock; only 0x20000 is Alt. A plain drag with
     Num Lock on moves the ship."""

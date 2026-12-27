@@ -3,6 +3,7 @@ unplugged vault, a corvette between games and an undo's folder, each a test of t
 Made-up saves in temp folders; nothing real is read or written."""
 from __future__ import annotations
 
+import sys
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,9 @@ def test_a_copy_made_from_a_change_taken_back_is_taken_back_too(world):
                       f"{sorted(tool_names(on_disk(one)))}")
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="the vault is chosen in an installed NMS Save Vault's state.json: a "
+                           'Windows install path')
 def test_a_new_vault_in_the_default_place_is_started_for_an_unplugged_one(
         world, tmp_path, monkeypatch):
     """(S16) NMS Save Vault's settings choose a vault on a drive that is not connected;

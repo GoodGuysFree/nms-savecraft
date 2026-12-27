@@ -138,6 +138,9 @@ def test_portable_root_needs_the_whole_layout(tmp_path):
     assert updates.portable_root(str(bare)) is None
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason='a Mac says "no updater on this system" before the source-checkout '
+                           'words')
 def test_running_from_source_says_so_plainly(monkeypatch):
     monkeypatch.delenv(updates.ROOT_ENV, raising=False)
     ok, why = updates.can_install()

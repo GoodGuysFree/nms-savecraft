@@ -2,10 +2,16 @@
 that is open to the front, and the second one ends. No real window, mutex or Win32 call."""
 from __future__ import annotations
 
+import sys
+
+import pytest
 from nms_savecraft.gui import app as app_module
 from nms_savecraft.gui import single
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason='the one-at-a-time claim is a Windows mutex; elsewhere first() always'
+                           ' lets it start')
 def test_the_first_start_holds_the_claim_and_a_second_does_not(monkeypatch):
     monkeypatch.setattr(single, "_held", None)
     monkeypatch.setattr(single, "_create_mutex", lambda name: (101, False))

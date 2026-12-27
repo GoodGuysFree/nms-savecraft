@@ -14,6 +14,7 @@ from tkinter import ttk
 from nms_save_vault.core import api
 
 from .. import edits, pilots, present, writer
+from . import widgets
 from . import messagebox
 from . import actions
 from .widgets import centre_over, closes_on_escape
@@ -114,8 +115,9 @@ def set_pilot_traits(app, copy):
         return None
     # the game's name for it, as Assets shows it (not "Pilot (Fighter)")
     name = copy.asset.name or present.generated_name(copy, data)
+    opened = widgets.read_mark(app)      # its window lets the window's reads run
     picked = dialog(app, pilot, name, data)
-    if picked is None:
+    if picked is None or widgets.read_moved(app, opened, "Traits"):
         return None
     seed, rank = picked
     return actions.run_edit(app, copy.place, lambda r: pilots.set_traits(

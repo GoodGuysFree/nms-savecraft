@@ -41,7 +41,12 @@ def _drags(container, split) -> None:
     before = split.sashpos(0)
     split.sashpos(0, before + 40)
     split.update()
-    assert split.sashpos(0) == before + 40
+    if split.sashpos(0) == before:      # a pane at its least width (wider fonts, a Mac): the
+        split.sashpos(0, before - 40)   # other way, where there is room
+        split.update()
+        assert split.sashpos(0) == before - 40
+    else:
+        assert split.sashpos(0) == before + 40
 
 
 def test_history_s_what_changed_and_items_have_a_drag_line(app):
