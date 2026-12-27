@@ -124,3 +124,31 @@ def test_a_dialog_closed_while_work_runs_breaks_nothing(app):
         assert _cursor(app) == ""
     finally:
         ind.stop()
+
+
+def test_a_slow_after_callback_is_logged_by_what_it_runs_and_inside_what(app, monkeypatch,
+                                                                          caplog):
+    """An ``after`` callback is logged by the function it runs, not Tkinter's ``callit``; one
+    that runs inside another handler names the outermost one and how long it has run (a
+    report: "inside another handler" all night, and nothing said which)."""
+    monkeypatch.setattr(tk.CallWrapper, "__call__", tk.CallWrapper.__call__)
+    waiting.time_callbacks(threshold=0.05)
+
+    def poll_the_saves():
+        time.sleep(0.08)
+
+    def outer_dialog():
+        app.after(1, poll_the_saves)
+        deadline = time.monotonic() + 2
+        while not any("poll_the_saves" in r.getMessage() for r in caplog.records) \
+                and time.monotonic() < deadline:
+            app.update()
+    button = ttk.Button(app, command=outer_dialog)
+    caplog.set_level(logging.INFO, logger=waiting.log.name)
+    button.invoke()
+    button.destroy()
+    said = [r.getMessage() for r in caplog.records]
+    nested = next(m for m in said if "poll_the_saves" in m)
+    assert nested.startswith("slow: after: ") and "inside " in nested
+    assert "outer_dialog, running for" in nested
+    assert "callit" not in nested

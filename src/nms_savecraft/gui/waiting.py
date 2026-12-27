@@ -256,6 +256,21 @@ def counted() -> Iterator[Counter]:
         _during.remove(seen)
 
 
+def handler_name(func) -> str:
+    """A handler's name for the log; an ``after`` callback by the function it runs (Tkinter
+    wraps each in a ``callit`` of its own, which says nothing of what ran)."""
+    name = getattr(func, "__qualname__", None) or repr(func)
+    if name.endswith("after.<locals>.callit"):
+        code, cells = getattr(func, "__code__", None), getattr(func, "__closure__", None) or ()
+        if code is not None and "func" in code.co_freevars:
+            try:
+                return "after: " + handler_name(cells[code.co_freevars.index("func")]
+                                                .cell_contents)
+            except (IndexError, ValueError):    # a cell not filled yet
+                pass
+    return name
+
+
 def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log) -> None:
     """Log every handler of the window (a command, a binding, an ``after``) that took
     ``threshold`` seconds or more, by name. Put in place once per process; called again, it
@@ -264,23 +279,24 @@ def time_callbacks(threshold: float = SLOW_SECONDS, logger: logging.Logger = log
     if getattr(tk.CallWrapper.__call__, "_timed", False):
         return
     real = tk.CallWrapper.__call__
-    depth = [0]
+    running: list[tuple[str, float]] = []     # the handlers running now, outermost first
 
     def timed(self, *args):
         start = time.perf_counter()
+        name = handler_name(getattr(self, "func", None))
         if _during:
-            func = getattr(self, "func", None)
-            _during[-1][getattr(func, "__qualname__", None) or repr(func)] += 1
-        depth[0] += 1
+            _during[-1][name] += 1
+        running.append((name, start))
         try:
             return real(self, *args)
         finally:
-            depth[0] -= 1
+            running.pop()
             took = time.perf_counter() - start
             if took >= _timing["threshold"]:
-                func = getattr(self, "func", None)
-                name = getattr(func, "__qualname__", None) or repr(func)
-                _timing["logger"].info("slow: %s took %.1f s%s", name, took,
-                                       " (inside another handler)" if depth[0] else "")
+                # inside: the outermost handler still running, which may never have ended (a
+                # dialog or a change left open: every handler of the window runs inside it)
+                outer = (f" (inside {running[0][0]}, running for {start - running[0][1]:.0f} s)"
+                         if running else "")
+                _timing["logger"].info("slow: %s took %.1f s%s", name, took, outer)
     timed._timed = True  # type: ignore[attr-defined]
     tk.CallWrapper.__call__ = timed
