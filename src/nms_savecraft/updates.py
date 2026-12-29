@@ -173,20 +173,28 @@ class _TrustedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+#: The kit each system updates itself with, by its platform key: the end of its file name.
+KIT_ENDINGS = {"windows": ".zip", "linux-x86_64": "-linux-x86_64.tar.gz",
+               "macos-arm64": "-macos-arm64.tar.gz"}
+
+
 def platform_key() -> str:
     """The kit this computer updates itself with, as the release files name it; blank where
-    there is no updater (macOS: nobody has tried the kit on a Mac yet)."""
+    there is no updater (an Intel Mac, which has no kit). The macOS updater is the Linux one
+    (posixswap.py) on the Apple silicon kit; it has not been tried on a Mac yet."""
     if os.name == "nt":
         return "windows"
     if sys.platform == "linux" and platform.machine() in ("x86_64", "AMD64"):
         return "linux-x86_64"
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "macos-arm64"
     return ""
 
 
 def _pick_asset(payload: dict) -> tuple[str, str, int, str]:
     """The kit attached to a release for this computer: ``(url, name, size, sha256)``, or
     blanks. The zip is the Windows one, the release's first."""
-    ending = "-linux-x86_64.tar.gz" if platform_key() == "linux-x86_64" else ".zip"
+    ending = KIT_ENDINGS.get(platform_key(), ".zip")
     for asset in payload.get("assets") or ():
         name = asset.get("name") or ""
         url = asset.get("browser_download_url") or ""
@@ -431,8 +439,10 @@ def unpack(zip_path: Path, dest: Path, stage=None) -> Path:
 
 
 def unpack_tar(tar_path: Path, dest: Path) -> Path:
-    """Extract a Linux kit into ``dest`` and return the app folder inside it. Python's "data"
-    filter refuses what would write, or link, outside the folder."""
+    """Extract a Linux or macOS kit into ``dest`` and return the app folder inside it. Python's
+    "data" filter refuses what would write, or link, outside the folder; it keeps the programs'
+    execute bit and the runtime's relative links (the macOS kit's NMSSavecraft.app comes with
+    it, the folder's other launcher)."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     app_dir = dest / APP_FOLDER
@@ -906,9 +916,16 @@ def prepare(
     verify_signature(app_dir / LAUNCHER)
 
     log = work.parent / f"{TEMP_PREFIX}{pid}.log"
-    script = work.parent / f"{TEMP_PREFIX}{pid}.cmd"
-    _write_script(script, updater_script(pid=pid, src=app_dir, dst=install_dir, work=work, log=log,
-                                         image=_running_image(install_dir)))
+    if swaps_itself(app_dir):
+        # the new version's own signed Python puts it in place (winswap.py): no script runs
+        from . import winswap
+        script = winswap.write_args(work.parent / f"{TEMP_PREFIX}{pid}.json", pid=pid,
+                                    src=app_dir, dst=install_dir, work=work, log=log,
+                                    image=_running_image(install_dir), launcher=LAUNCHER)
+    else:
+        script = work.parent / f"{TEMP_PREFIX}{pid}.cmd"
+        _write_script(script, updater_script(pid=pid, src=app_dir, dst=install_dir, work=work,
+                                             log=log, image=_running_image(install_dir)))
     return StagedUpdate(
         version=found or release.version,
         script=script,
@@ -916,6 +933,23 @@ def prepare(
         install_dir=install_dir,
         log=log,
     )
+
+
+def swaps_itself(app_dir: Path) -> bool:
+    """Whether the downloaded version brings its own swap (winswap.py, from 0.1.8): then its own
+    launcher, the Python Software Foundation's signed pythonw.exe checked by
+    :func:`verify_signature`, puts it in place, and no script runs. An antivirus that guards
+    folders asked before an unknown ``.cmd`` changed files in Documents (Norton 360, 2026-12);
+    a signed program is far more likely to be trusted (expected). A version without it (none
+    newer than 0.1.7 should be) is put in place by the batch, as before."""
+    return (Path(app_dir) / "_runtime" / "app" / "nms_savecraft" / "winswap.py").is_file() \
+        and (Path(app_dir) / LAUNCHER).is_file()
+
+
+def swap_command(staged: "StagedUpdate") -> list[str]:
+    """How the new version's launcher runs its swap: from the folder it was unpacked into, in
+    %TEMP%, so nothing in the install folder is held open by it."""
+    return [str(staged.app_dir / LAUNCHER), "-m", "nms_savecraft.winswap", str(staged.script)]
 
 
 def _check_digest(path: Path, release: Release) -> None:
@@ -929,7 +963,7 @@ def _check_digest(path: Path, release: Release) -> None:
 
 
 def _prepare_posix(release: Release, install_dir: Path, progress, stage=None) -> StagedUpdate:
-    """``prepare`` on Linux: in the install folder's ``.update`` (posixswap.py)."""
+    """``prepare`` on Linux and macOS: in the install folder's ``.update`` (posixswap.py)."""
     from . import posixswap
     work = install_dir / posixswap.WORK
     try:
@@ -969,7 +1003,7 @@ def _prepare_posix(release: Release, install_dir: Path, progress, stage=None) ->
 
 
 def swap_running(wait: float = 3.0) -> bool:
-    """On Linux, at the very start: whether an update's script holds this folder alone (it is
+    """On Linux and macOS, at the very start: whether an update's script holds this folder alone (it is
     putting the new version in place). Otherwise the folder's shared lock is taken and kept,
     so the script waits for this window. Asked again for ``wait`` seconds first: a window
     that starts or checks takes the folder alone for an instant too (review 3 F3). Never on
@@ -991,7 +1025,7 @@ def swap_running(wait: float = 3.0) -> bool:
 
 
 def at_start() -> str:
-    """On Linux: share the install folder's lock from now on, and what the last update had to
+    """On Linux and macOS: share the install folder's lock from now on, and what the last update had to
     say, if it failed ("" otherwise, and always on Windows, whose script says it itself)."""
     root = portable_root()
     if os.name == "nt" or not platform_key() or root is None:
@@ -1054,6 +1088,18 @@ def launch(staged: StagedUpdate) -> None:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
     )
+    if staged.script.suffix.lower() == ".json":
+        # the new version's signed launcher (pythonw: no console of its own) runs winswap.py
+        env = dict(os.environ)
+        env.pop("NMSSAVECRAFT_NO_BOOTSTRAP", None)
+        try:
+            subprocess.Popen(  # noqa: S603 - the downloaded launcher, its signature checked
+                swap_command(staged), cwd=str(staged.script.parent), creationflags=flags,
+                close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, env=env)
+        except OSError as exc:
+            raise UpdateInstallError(f"could not start the updater: {exc}") from exc
+        return
     try:
         subprocess.Popen(  # noqa: S603 - a script this module just wrote, in our temp dir
             [_cmd_exe(), "/c", str(staged.script)],
@@ -1106,6 +1152,13 @@ def _in_use(entry: Path, now: float) -> bool:
     if m is None:
         return False
     pid = int(m.group(1))
+    if entry.is_dir() and (entry / "finished").is_file():
+        # its swap ran to the end (winswap.FINISHED); over once the swapping process has gone
+        try:
+            swapper = int((entry / "finished").read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            swapper = 0
+        return _alive(swapper)
     if _alive(pid):
         return True
     for path in (entry, entry.with_name(f"{TEMP_PREFIX}{pid}.log")):

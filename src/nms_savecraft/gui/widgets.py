@@ -2565,3 +2565,50 @@ def later_banner(master, text: str) -> ttk.Label:
 class ToggleChip(ttk.Checkbutton):
     def __init__(self, master, text: str, var: tk.BooleanVar, command=None):
         super().__init__(master, text=text, variable=var, command=command)
+
+
+#: The pointer over a greyed button, check box or menu button: the circle with a line across
+#: it, each system's own "not allowed" (GGF 2026-12-29: no hand over what can be clicked, the
+#: window's arrow as everywhere on Windows; only a greyed one shows it cannot be used). X11's
+#: cursor font has no such circle: its X instead.
+NOT_ALLOWED = {"win32": "no", "darwin": "notallowed"}.get(sys.platform, "X_cursor")
+_CLICKABLE = ("TButton", "TCheckbutton", "TRadiobutton", "TMenubutton",
+              "Button", "Checkbutton", "Radiobutton", "Menubutton")
+
+
+def _greyed(w) -> bool:
+    try:
+        return bool(w.instate(["disabled"]))
+    except AttributeError:              # a classic Tk widget: its state option
+        return str(w.cget("state")) == "disabled"
+
+
+def not_allowed_over_greyed(root: tk.Misc) -> None:
+    """The "not allowed" pointer over each greyed button, check box and menu button of
+    ``root``'s windows, the arrow over every other: looked at as the mouse comes in and moves,
+    so one greyed or put back on meanwhile shows it. A pointer a widget was given for its own
+    reasons is left alone."""
+    cursor = NOT_ALLOWED
+    try:                                # a Tk without that name: the X every Tk has
+        probe = tk.Frame(root)
+        probe.configure(cursor=cursor)
+        probe.destroy()
+    except tk.TclError:
+        cursor = "X_cursor"
+
+    def follow(event) -> None:
+        w = event.widget
+        try:
+            if isinstance(w, str):
+                return
+            now = str(w.cget("cursor"))
+            if now not in ("", cursor):
+                return
+            want = cursor if _greyed(w) else ""
+            if now != want:
+                w.configure(cursor=want)
+        except (tk.TclError, AttributeError):   # going
+            pass
+    for cls in _CLICKABLE:
+        root.bind_class(cls, "<Enter>", follow, add="+")
+        root.bind_class(cls, "<Motion>", follow, add="+")

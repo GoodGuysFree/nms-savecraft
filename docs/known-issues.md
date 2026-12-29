@@ -74,3 +74,7 @@ Left as is for 0.1.6:
 - **Go there to ground a deleted base left may land a little off.** It puts you in your ship
   above the spot; in one test (2026-12-27) the ship came down about 0.2 degrees of longitude
   away, and the dig there was hard to see. Going to a dig a base keeps lands about 2 u from it.
+
+- **Install update on a Mac has not been tried on a Mac yet.** From 0.1.8 an Apple silicon Mac
+  updates itself as Linux does; if an update cannot be put in place, the old version is put
+  back. Download the new kit from the releases page if it fails.

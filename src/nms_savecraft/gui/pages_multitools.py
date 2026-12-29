@@ -105,7 +105,8 @@ class MultitoolsPage(ttk.Frame):
         self.images: dict[tuple, tk.PhotoImage] = {}
         self.drop_tile: tk.Frame | None = None  # the rack's "drop here" tile, while room
         self._drag: dict | None = None          # a tile being dragged: what, where it started
-        self._rack_row = 0                      # the grid row of the rack's heading
+        self._ghost: tk.Toplevel | None = None  # what a drag carries, under the mouse
+        self._rack_row = 0                     # the grid row of the rack's heading
         self.bar_buttons: list[ttk.Button] = []
         self._todo: list[tuple] = []            # the pictures left to draw
         self._left = 0
@@ -357,11 +358,8 @@ class MultitoolsPage(ttk.Frame):
         self.rings, self.rooms, self.images, self._todo, self.dots = {}, {}, {}, [], {}
         if self._drag is not None:          # its tiles are made again: the drag ends
             self._drag = None
-            try:
-                self.configure(cursor="")
-            except tk.TclError:
-                pass
-        self._left = 0                  # no hourglass left on with no save
+            self._end_drag()
+        self._left = 0                 # no hourglass left on with no save
         self._marks = dots.Marks(self.app.held) if self.root is not None \
             and getattr(self.app, "held", None) is not None else None
         self.note.configure(text=note)
@@ -510,13 +508,55 @@ class MultitoolsPage(ttk.Frame):
             self.configure(cursor="fleur")
         except tk.TclError:
             pass
+        # the tool's picture follows the mouse, as on Ship slots and Inventories
+        if self._ghost is None:
+            self._ghost = self._make_ghost(drag["what"])
+        try:
+            self._ghost.geometry(f"+{event.x_root + 14}+{event.y_root + 10}")
+        except tk.TclError:
+            pass
 
-    def _release(self, event) -> None:
-        drag, self._drag = self._drag, None
+    def _make_ghost(self, what: tuple) -> tk.Toplevel:
+        """A small window at the pointer showing what is dragged: its picture, or its name
+        while the picture is not drawn yet."""
+        ghost = tk.Toplevel(self)
+        ghost.wm_overrideredirect(True)        # placed at the pointer, as a tooltip
+        try:
+            ghost.attributes("-topmost", True)
+            ghost.attributes("-alpha", 0.8)
+        except tk.TclError:
+            pass
+        image = self.images.get(what)
+        if image is not None:
+            label = tk.Label(ghost, image=image, borderwidth=0, background=self.app.p["bg"])
+        else:
+            if what[0] == "tool":
+                text = self.tool_name(what[1]) or f"Slot {what[1] + 1}"
+            else:
+                r = next((r for r in self.rack.records if r.at == what[1]), None) \
+                    if self.rack is not None else None
+                text = (r.name if r is not None else "") or "A multi-tool"
+            label = tk.Label(ghost, text=text, font=self.app.f["bold"],
+                             background=self.app.p["card"], foreground=self.app.p["fg"],
+                             padx=8, pady=4)
+        label.pack()
+        return ghost
+
+    def _end_drag(self) -> None:
+        if self._ghost is not None:
+            try:
+                self._ghost.destroy()
+            except tk.TclError:
+                pass
+            self._ghost = None
         try:
             self.configure(cursor="")
         except tk.TclError:
             pass
+
+    def _release(self, event) -> None:
+        drag, self._drag = self._drag, None
+        self._end_drag()
         if not drag or not drag["moved"]:
             return
         target = self._target_at(event.x_root, event.y_root)

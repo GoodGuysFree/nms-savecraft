@@ -276,8 +276,9 @@ SETTINGS = {
 UPDATING = {
     "linux": """Install update then downloads the new version and puts it in this folder, if the
 folder is yours to change; the folder keeps its name.""",
-    "macos": """It does not update itself on macOS yet: download the new kit from the
-releases page.""",
+    "macos": """Install update then downloads the new version and puts it in this folder, if the
+folder is yours to change; the folder keeps its name. On a Mac this has not been tried yet: if it
+fails, the old version is put back, and you can download the new kit from the releases page.""",
 }
 
 

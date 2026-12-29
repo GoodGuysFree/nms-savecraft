@@ -26,6 +26,12 @@ DISCORD_URL = "https://discord.gg/goodguysfree"
 IDEAS = ("Ninja13268", "B_McLargeHuge", "Dimbulb", "Rubberduck traveler", "FoFE-GrumpyOldSloth",
          "Sapper82nd", "CamC27")
 
+#: Who gave code or tools, by the names they go by (GGF 2026-12-29: never a real name): the
+#: tester whose pull requests brought the end-to-end tests and the Mac fixes, and the YouTube
+#: viewer who shared his terrain tool.
+CONTRIBUTORS = (("Rubberduck traveler", "end-to-end tests, Mac fixes and test reports"),
+                ("GDubAZ", "his terrain tool and its ideas"))
+
 #: (heading, text, link texts), in the order shown.
 CREDITS = [
     ("Hello Games", "Thank you for No Man's Sky, and for every free update since.", ()),
@@ -37,6 +43,8 @@ CREDITS = [
     # "Beta testers & ideas" (was "Ideas for this first version")
     ("Beta testers & ideas", ", ".join(IDEAS) + ", and everyone in the Discord "
                                                         "thread. Thank you!", ()),
+    ("Contributors", "; ".join(f"{who}: {what}" for who, what in CONTRIBUTORS)
+     + ". Thank you!", ()),
 ]
 
 

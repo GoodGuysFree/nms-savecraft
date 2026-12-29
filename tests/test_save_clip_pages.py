@@ -74,7 +74,8 @@ def said(monkeypatch):
 
 
 def _rows(page, *names):
-    return [i for i in page.tree.get_children() if page.tree.set(i, "name") in names]
+    # by the save's name, not the cell's text (it adds "+ Expedition" for an expedition part)
+    return [i for i in page.tree.get_children() if page.rows[i].name in names]
 
 
 def _title_in(live, slot, outer="BaseContext"):

@@ -408,3 +408,11 @@ def test_the_release_tool_makes_the_kit_from_the_release_before(tmp_path, monkey
     monkeypatch.setattr(smallupdate, "MAX_TOTAL", 10)
     assert release.update_kit("0.1.4", root) is None and not kit.exists()
     assert release.update_kit("0.1.3", root) is None      # 0.1.1 cannot use one
+
+
+def test_the_release_tool_makes_mac_kits_only_from_a_mac_kit_that_can_update(tmp_path):
+    """A Mac updates itself from 0.1.8: an update kit from an older Mac kit has no use."""
+    release = _load("tools/release.py")
+    assert "macos-arm64.tar.gz" in release.UPDATED_KITS
+    root = _repo(tmp_path, "0.1.8", "0.1.7", "0.1.6")
+    assert release.update_kit("0.1.8", root, "macos-arm64.tar.gz") is None

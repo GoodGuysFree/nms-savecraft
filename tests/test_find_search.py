@@ -59,14 +59,14 @@ def test_while_it_searches_the_status_bar_says_so(app, monkeypatch):
         return real(app_, text, work, **k)
     monkeypatch.setattr(actions, "busy", busy)
     app.after(150, lambda: seen.append((app.status_text.get(),
-                                        bool(app.working_bar.winfo_manager()))))
+                                        bool(int(app.tk.call("tk", "busy", "status", app._w))))))
     page.query.set("oxygen")
     page.search_btn.invoke()
     assert said == [pages_items.SEARCHING]
-    assert seen == [(pages_items.SEARCHING, True)]          # the words and the moving bar
+    assert seen == [(pages_items.SEARCHING, True)]          # the words; the window held
     assert threads and threads[0] != threading.main_thread().name
     assert page.rows and app.status_text.get() != pages_items.SEARCHING
-    assert not app.working_bar.winfo_manager()
+    assert not int(app.tk.call("tk", "busy", "status", app._w)) and not app.work_box_shown()
 
 
 def test_enter_again_while_it_searches_searches_once_more_after(app, monkeypatch):

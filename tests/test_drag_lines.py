@@ -35,18 +35,22 @@ def _split(container, first, second, orient):
 
 
 def _drags(container, split) -> None:
-    """The line moves where it is dragged."""
+    """The line moves where it is dragged: towards the side asked, as far as the panes' least
+    sizes let it (on a Mac, with wider fonts, a pane may stop it short of 40 px, or one way
+    only). Where it lands is read back, never assumed."""
     container.update_idletasks()
     split.update()
     before = split.sashpos(0)
     split.sashpos(0, before + 40)
     split.update()
-    if split.sashpos(0) == before:      # a pane at its least width (wider fonts, a Mac): the
-        split.sashpos(0, before - 40)   # other way, where there is room
+    after = split.sashpos(0)
+    if after == before:                 # a pane at its least size: the other way, with room
+        split.sashpos(0, before - 40)
         split.update()
-        assert split.sashpos(0) == before - 40
+        after = split.sashpos(0)
+        assert before - 40 <= after < before, (before, after)
     else:
-        assert split.sashpos(0) == before + 40
+        assert before < after <= before + 40, (before, after)
 
 
 def test_history_s_what_changed_and_items_have_a_drag_line(app):

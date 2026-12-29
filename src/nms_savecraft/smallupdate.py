@@ -177,9 +177,11 @@ def _read_manifest(archive: zipfile.ZipFile, kit: Kit) -> _List:
         raise updates.UpdateInstallError(f"{kit.name} is not the kit its name says")
     files = [_File(*entry) for entry in data["files"]]
     windows = data["platform"] == "windows"
+    # Windows' and a Mac's disks take two names that differ only in case for one file
+    fold = windows or data["platform"].startswith("macos")
     seen = set()
     for f in files:
-        key = f.path.lower() if windows and isinstance(f.path, str) else f.path
+        key = f.path.lower() if fold and isinstance(f.path, str) else f.path
         if not safe(f.path) or not isinstance(f.sha256, str) or not _SHA256.match(f.sha256) \
                 or not isinstance(f.size, int) or f.size < 0 or key in seen:
             raise updates.UpdateInstallError(f"{kit.name} lists a file it should not: {f.path}")

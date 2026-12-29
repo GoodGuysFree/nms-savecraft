@@ -396,9 +396,11 @@ def test_any_failure_of_the_check_is_said_as_one_never_as_up_to_date(monkeypatch
         def after(self, _ms, fn, *args):
             later.append((fn, args))
     updating.check(App(), quiet=True)
-    for _ in range(200):
-        if seen:
-            break
+    # by the clock, not by a count of turns: under load (four workers on a Mac) the check's
+    # thread took longer than 200 short waits, and the test failed with nothing wrong
+    import time
+    deadline = time.monotonic() + 30
+    while not seen and time.monotonic() < deadline:
         if later:
             fn, args = later.pop(0)
             fn(*args)

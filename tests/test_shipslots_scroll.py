@@ -301,9 +301,14 @@ def test_the_wheel_scrolls_while_a_ship_is_dragged_to_a_row_out_of_view(screen, 
     page._press(SimpleNamespace(x_root=x, y_root=y), ("card", 0))
     page._motion(SimpleNamespace(x_root=x + 40, y_root=y + 40))
     under = _label_in(page.cards[4])
-    for _ in range(10):
+    # as many turns of the wheel as it takes: how far down the third row lies depends on the
+    # layout (on a Mac the buttons above wrap to one more row, and the font size changes with
+    # Ctrl+- / Ctrl++), so where card 10 is is looked at, never assumed
+    for _ in range(60):
+        if _in_view(grid, page.cards[10]):
+            break
         under.event_generate("<MouseWheel>", delta=-120, state=0x0100)     # Button 1 held
-    _settle(window)
+        _settle(window)
     assert _top_of(grid) > 0 and _in_view(grid, page.cards[10])
     tx, ty = _centre(page.cards[10])
     page._motion(SimpleNamespace(x_root=tx, y_root=ty))

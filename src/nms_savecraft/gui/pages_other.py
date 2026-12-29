@@ -50,6 +50,20 @@ UNLOCK_PURPLE = "Unlock purple systems"
 AGES_MS = 60_000
 
 
+#: After a save's name on the Saves page when it keeps an expedition part beside its main game.
+EXPEDITION_MARK = "  + Expedition"
+EXPEDITION_PART = ("This save also keeps an expedition part: the expedition's own world, "
+                   "inventories, ships and currencies, beside the main game's. Other pages list "
+                   "it as \"<name> - Expedition\". Actions on this page work on the whole save; "
+                   "Currencies shows both parts.")
+
+
+def has_expedition_part(snap, place) -> bool:
+    """Whether the live save at ``place`` keeps an expedition part beside its main game."""
+    games = snap.games_of(place) if hasattr(snap, "games_of") else set()
+    return "expedition" in games and "base" in games
+
+
 class SavesPage(ttk.Frame):
     def __init__(self, master, app):
         super().__init__(master)
@@ -138,6 +152,7 @@ class SavesPage(ttk.Frame):
         # Base parts by kind over its cell (need 50: a workshop draft stands out)
         cell_tips(self.tree, "parts", self.parts_tip)
         cell_tips(self.tree, "where", self.where_tip)     # the whole sentence, glyphs too
+        cell_tips(self.tree, "name", self.name_tip)       # what "+ Expedition" means
         self._stands_for = None             # the save the selection here stands for now
         # right-click: the buttons' actions (On the saves-page, right-click
         # menu with similar options as the buttons above please)
@@ -491,6 +506,14 @@ class SavesPage(ttk.Frame):
         galaxy = present.galaxy_text(snap.data, row.player["galaxy"])
         return goto.where_sentence(row.player, snap.save_label(row.place, row.name), galaxy)
 
+    def name_tip(self, iid: str) -> str:
+        """The Save cell's tooltip: for a save that keeps an expedition part, what that is."""
+        row = self.rows.get(iid)
+        snap = getattr(self, "_snap", None)
+        if row is None or snap is None or not has_expedition_part(snap, row.place):
+            return ""
+        return EXPEDITION_PART
+
     def _fill_rows(self, snap) -> None:
         # a new read keeps the order chosen and the saves selected
         chosen = {self.rows[i].place for i in self.tree.selection() if i in self.rows}
@@ -506,7 +529,8 @@ class SavesPage(ttk.Frame):
             self.rows[f"r{n}"] = row
             self.tree.insert("", "end", iid=f"r{n}", image=dots.image(self.app, marks.of(row.place)),
                              values=(
-                row.name or "unnamed save",
+                (row.name or "unnamed save") + (EXPEDITION_MARK if has_expedition_part(
+                    snap, row.place) else ""),
                 present.platform_name(row.place) + (f" account {n_account}" if n_account else ""),
                 row.place.slot, row.mode,
                 f"{row.play_time / 3600:,.1f}",

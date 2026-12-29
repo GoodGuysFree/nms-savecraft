@@ -85,7 +85,8 @@ the game (and the Xbox app, for an Xbox save) before changing a save.
   backups go by NMS Save Vault's schedule, after listing every one it would delete.
 - **Newer versions**: Savecraft asks once whether to check GitHub for a newer version; then it
   checks once a day and, when one is out, shows what changed (**What's new**, on its bar). On
-  Windows and Linux it installs it when you say so; on macOS it opens the download page.
+  Windows, Linux and Apple silicon Macs it installs it when you say so (on a Mac this has not
+  been tried yet).
   That is the only thing it goes online for.
 
 ## Install

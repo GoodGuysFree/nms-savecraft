@@ -75,3 +75,18 @@ def test_the_very_end_links_the_youtube_channel_and_the_discord(app):
 def test_the_top_row_says_savecraft_is_always_free(app):
     texts = _texts(app)
     assert any("everything you own, in every save (always free, GPLv3)" in t for t in texts)
+
+
+def test_the_contributors_are_thanked_by_the_names_they_go_by(app):
+    """GGF 2026-12-29: a Contributors section, after the beta testers, before the viewers;
+    each by the name he goes by (the tester's as in the beta testers line)."""
+    page = app.show("credits")
+    text = "\n".join(_texts(page))
+    assert "Contributors" in text
+    for who, _what in pages_credits.CONTRIBUTORS:
+        assert who in text
+    assert text.find("Beta testers & ideas") < text.find("Contributors") < text.find(
+        "YouTube viewers")
+    names = [who for who, _what in pages_credits.CONTRIBUTORS]
+    assert names == ["Rubberduck traveler", "GDubAZ"]
+    assert "Rubberduck traveler" in pages_credits.IDEAS       # one spelling everywhere

@@ -13,7 +13,11 @@ from .test_gui import app, pump, world  # noqa: F401 - the fixtures
 
 
 def _shown(app) -> str:
+    """The pointer over the window: the busy window's while it is held (as it is now while
+    Savecraft works, on every page), the window's own otherwise."""
     app.indicate()
+    if int(app.tk.call("tk", "busy", "status", app._w)):
+        return str(app.tk.call("tk", "busy", "cget", app._w, "-cursor"))
     return str(app.cget("cursor"))
 
 

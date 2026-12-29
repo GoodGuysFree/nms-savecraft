@@ -36,6 +36,9 @@ POLL_MS = 100                           # how often the worker's results are loo
 #: Ctrl+Z away from the page a change was made on
 UNDO_ELSEWHERE = "You need to go to the Changes page and select the change you want to Undo."
 WATCH_MS = 4000                         # how often the saves, the vault and the game are checked
+#: How often the game is looked for while the window is behind another one or minimized
+#: (every WATCH_MS while it is in front; at once as it comes back and as a change starts)
+GAME_IDLE_S = 20.0
 #: The longest the vault's history waits for the saves to be shown first (a window that never
 #: shows them still gets it)
 PARTIAL_WAIT_S = 60
@@ -46,6 +49,13 @@ PARTIAL_WAIT_S = 60
 # no speed while the window is idle.
 SWITCH_S = 0.0005
 SEARCH_HINT = "Search actions (help), items, assets, ..."
+#: While Savecraft works the window takes no click or key, on every page; once the work has
+#: gone on this long a box in its middle says what it does, with a moving bar (GGF
+#: 2026-12-29: "start a timer, and if it takes more than a second or two, open that box";
+#: quicker work shows no box, which would only flash)
+BOX_AFTER_S = 1.5
+#: Why a page's platform tick is greyed.
+NO_PLATFORM = "No {} save is on this machine."
 _GEOMETRY = re.compile(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)")
 
 
@@ -255,6 +265,12 @@ class App(tk.Tk):
         self._retries, self._retry_at = 0, 0.0
         self._stamp: tuple | None = None
         self._running: object = App.UNKNOWN      # not asked yet: the first answer shows
+        # the game check off the window's thread (_game_check): one ask at a time, the newest
+        # answer kept
+        self._game_asking = False
+        self._game_asked = float("-inf")
+        self._game_seq = 0
+        self._game_applied = 0
         self._offered = False           # a write that stopped part-way: offered once, at start
         self._icons: dict = {}
         self.held = held.Held()         # changes made, not written until Apply All Changes
@@ -310,7 +326,7 @@ class App(tk.Tk):
                 target=updates.clean_temp, name="savecraft-clean", daemon=True).start())
         if watch:
             self.after(WATCH_MS, self._watch)
-            self.bind("<FocusIn>", lambda e: self._check_changes() if e.widget is self else None)
+            self.bind("<FocusIn>", lambda e: self._back_in_front() if e.widget is self else None)
 
     # --- layout -------------------------------------------------------------------------
 
@@ -362,12 +378,16 @@ class App(tk.Tk):
 
         status = ttk.Frame(self, style="Top.TFrame")
         status.pack(side="bottom", fill="x")
-        # a moving bar by the words while Savecraft works (an hourglass or
-        # some symbol that things are working): see indicate()
-        self.working_bar = ttk.Progressbar(status, mode="indeterminate", length=px(self, 90))
         self.status_label = ttk.Label(status, textvariable=self.status_text, style="Status.TLabel")
         self.status_label.pack(side="left")
+        # while Savecraft works: the window held, and after BOX_AFTER_S a box (indicate())
         self._shown_busy: str | None = None
+        self._work_box: ttk.Frame | None = None
+        self._work_box_bar: ttk.Progressbar | None = None
+        self._work_box_since: float | None = None
+        self._grabber: tk.Frame | None = None       # takes every click while held (_grab_on)
+        self._platform_boxes: list[tuple[ttk.Checkbutton, str]] = []     # follow_platform
+        widgets.not_allowed_over_greyed(self)
         self.side_jobs = 0              # work on a thread of its own the user waits on
         self.vault_jobs = 0             # of those, ones that write the vault: no change starts
         self.after(120, self._indicate_tick)
@@ -776,45 +796,175 @@ class App(tk.Tk):
         """Show that Savecraft is working (We need to start adding an hourglass
         or some symbol that things are working in various situations. Applying all changes takes
         a good few seconds, and there's no indication that anything is happening). While a
-        change is planned and written the window is held busy: the hourglass, and no clicks (it
-        keeps painting). While the saves are read again the pointer is the arrow with the
-        hourglass, and the window still answers. Either way the bar by the status bar's words
-        moves. Called as each starts and ends, and every moment besides."""
-        if not hasattr(self, "working_bar"):    # the window is still being made
+        change is planned and written, or the saves are read, the window is held: the hourglass
+        (the arrow with it while reading, on Windows), and no click or key reaches it (it keeps
+        painting); after :data:`BOX_AFTER_S` a box in its middle says what goes on, with a moving
+        bar. A page's own work away from the window (Ship slots' pictures, History's What
+        changed, the Problems check) leaves it answering, so the user can go elsewhere
+        meanwhile: only the pointer shows it. Called as each starts and ends, and every
+        moment besides (_indicate_tick): the grab is put right then whatever happened between,
+        so it never outlives the work."""
+        if not hasattr(self, "status_label"):   # the window is still being made
             return
         if getattr(self, "working", False):
             state = "write"
         elif ((getattr(self, "_loading", False) and not getattr(self, "_background", False))
-              or getattr(self, "checking", False) or self._pages_reading()
-              or getattr(self, "side_jobs", 0) > 0):
+              or getattr(self, "checking", False) or getattr(self, "side_jobs", 0) > 0):
             state = "read"
+        elif self._pages_reading():
+            state = "page"                      # the window still answers
         else:
             state = None
+        hold = state in ("write", "read")
+        try:
+            self._grab_follow(hold)
+            self._work_box_follow(hold)
+        except tk.TclError:                     # the window is going
+            return
         if state == self._shown_busy:
             return
         self._shown_busy = state
         try:
+            self.configure(cursor=_READ_CURSOR if state == "page" else "")
+        except tk.TclError:
+            pass
+        if not hold:
+            state = None                        # nothing held for a page's own work
+        cursor = "watch" if state == "write" else _READ_CURSOR
+        try:
             held = bool(int(self.tk.call("tk", "busy", "status", self._w)))
-            if state == "write" and not held:
-                self.tk.call("tk", "busy", "hold", self._w, "-cursor", "watch")
+            if state and not held:
+                self.tk.call("tk", "busy", "hold", self._w, "-cursor", cursor)
                 self._holds_busy = True
                 self._keys_aside()
-            elif state != "write" and held and getattr(self, "_holds_busy", False):
+            elif state and held and getattr(self, "_holds_busy", False):
+                self.tk.call("tk", "busy", "configure", self._w, "-cursor", cursor)
+            elif not state and held and getattr(self, "_holds_busy", False):
                 self._keys_back()               # while the busy window has it still
                 self.tk.call("tk", "busy", "forget", self._w)     # its own, never a waiting one
                 self._holds_busy = False
-            try:
-                self.configure(cursor="starting" if state == "read" else "")
-            except tk.TclError:                 # "starting" is Windows' own
-                self.configure(cursor="watch" if state == "read" else "")
-            if state and not self.working_bar.winfo_manager():
-                self.working_bar.pack(side="left", padx=(8, 6), before=self.status_label)
-                self.working_bar.start(15)
-            elif not state and self.working_bar.winfo_manager():
-                self.working_bar.stop()
-                self.working_bar.pack_forget()
         except tk.TclError:                     # the window is going
             pass
+
+    def _grab_follow(self, on: bool) -> None:
+        """The grab as the work wants it: on while held, off otherwise. Looked at every turn of
+        :meth:`indicate`, so a grab a dialog took and gave back is taken again, and one left by
+        any path (an error, a window gone, a nested wait) is let go within a tick."""
+        if on and not self._other_window_open():
+            self._grab_on()
+        else:
+            self._grab_off()
+
+    def _other_window_open(self) -> bool:
+        """Whether another window of Savecraft shows (a question, a dialog): the grab would keep
+        its clicks from it, so it is not taken, or is let go, while one does."""
+        for w in self.winfo_children():
+            if isinstance(w, tk.Toplevel):
+                try:
+                    if w.winfo_viewable() and not w.overrideredirect():   # not a tooltip
+                        return True
+                except tk.TclError:
+                    pass
+        return False
+
+    def _grab_on(self) -> None:
+        """Every click of the window to one small frame of no binding while it is held: Tk's
+        busy window alone let a Mac tester (Tk 8.6) still pick other slots behind it. Mouse
+        only: the keyboard focus never moves here (the keys are held by _keys_aside). Not
+        when another grab holds already (a dialog's), nor in a window that does not show (Tk,
+        grabbing in a hidden window, drops its clicks after the release)."""
+        g = self._grabber
+        current = self.grab_current()
+        if g is not None and str(current or "") == str(g):
+            return
+        if current is not None or not self.winfo_viewable():
+            return
+        if g is None:
+            g = tk.Frame(self, width=1, height=1, takefocus=0, highlightthickness=0,
+                         borderwidth=0)
+            self.tk.call("bindtags", g._w, (g._w,))     # no class, window or "all" binding
+            self._grabber = g
+        g.place(x=0, y=0, width=1, height=1)
+        try:
+            g.update_idletasks()                # viewable, or the grab fails
+            g.grab_set()
+        except tk.TclError:                     # another grab came first
+            g.place_forget()
+
+    def _grab_off(self) -> None:
+        g = self._grabber
+        if g is None:
+            return
+        try:
+            if str(self.grab_current() or "") == str(g):
+                g.grab_release()
+            if g.winfo_manager():
+                g.place_forget()
+        except tk.TclError:
+            pass
+
+    def _work_box_follow(self, on: bool) -> None:
+        """The box over the window while Savecraft works: what it does, and a moving bar.
+        Shown once the work has gone on :data:`BOX_AFTER_S`; above Tk's busy window."""
+        shown = self.work_box_shown()
+        if not on:
+            self._work_box_since = None
+            if shown:
+                self._work_box_bar.stop()
+                self._work_box.place_forget()
+            return
+        now = time.monotonic()
+        if self._work_box_since is None:
+            self._work_box_since = now
+        if shown:
+            self.tk.call("raise", self._work_box._w)     # over a busy window made since
+            return
+        if now - self._work_box_since < BOX_AFTER_S:
+            return
+        if self._work_box is None:
+            box = ttk.Frame(self, style="Card.TFrame", padding=px(self, 18), cursor="watch",
+                            relief="solid", borderwidth=1)
+            ttk.Label(box, textvariable=self.status_text, style="Card.TLabel",
+                      font=self.f["h2"], wraplength=px(self, 380)).pack(anchor="w")
+            self._work_box_bar = ttk.Progressbar(box, mode="indeterminate", length=px(self, 380))
+            self._work_box_bar.pack(fill="x", pady=(px(self, 12), 0))
+            self._work_box = box
+        self._work_box.place(relx=0.5, rely=0.5, anchor="center")
+        self.tk.call("raise", self._work_box._w)     # over the busy window
+        self._work_box_bar.start(15)
+
+    def follow_platform(self, box: ttk.Checkbutton, platform: str) -> None:
+        """A page's Steam, Xbox or GOG tick (``platform`` as present.platform_key gives it):
+        greyed while no save of that platform is on this machine, with why; looked at again
+        with every read of the saves (:meth:`platforms_changed`)."""
+        self._platform_boxes.append((box, platform))
+        self._platform_state(box, platform, self._platforms_here())
+
+    def _platforms_here(self) -> set[str] | None:
+        """The platforms of the saves read (None before the first read: nothing greyed)."""
+        snap = getattr(self, "snapshot", None)
+        if snap is None:
+            return None
+        return {present.platform_key(s.place) for s in snap.saves}
+
+    def _platform_state(self, box, platform: str, here: set[str] | None) -> None:
+        from . import itemactions
+        none = here is not None and platform not in here
+        try:
+            box.state(["disabled"] if none else ["!disabled"])
+            itemactions.tip(box, NO_PLATFORM.format(present.PLATFORM_NAMES[platform])
+                            if none else "")
+        except tk.TclError:                     # the page is going
+            pass
+
+    def platforms_changed(self) -> None:
+        here = self._platforms_here()
+        for box, platform in self._platform_boxes:
+            self._platform_state(box, platform, here)
+
+    def work_box_shown(self) -> bool:
+        """Whether the box over the window shows now."""
+        return self._work_box is not None and bool(self._work_box.winfo_manager())
 
     def _pages_reading(self) -> bool:
         """Whether a page reads something away from the window now (its ``reading()``: the
@@ -1052,6 +1202,7 @@ class App(tk.Tk):
                 self._retries, self._retry_at = 0, 0.0
             failed = [key for key, page in self.pages.items()
                       if not self._deliver(page, value)]
+            self.platforms_changed()            # a platform's saves come or go
         self.set_status()
         self.clip_check_soon()                  # what a paste goes into may have changed
         if not self._offered:
@@ -1351,7 +1502,72 @@ class App(tk.Tk):
         return self._running is not False
 
     def _check_running(self) -> None:
-        running = api.game_running()
+        """Whether the game runs, asked now and applied: the start's first look (and tests).
+        The window's regular look is :meth:`_game_check`, off its thread."""
+        self._game_seq += 1
+        self._game_asked = time.monotonic()
+        self._apply_running(api.game_running(), self._game_seq)
+
+    def _in_front(self) -> bool:
+        """Whether the window is the one in use: shown, not minimized, with the keyboard."""
+        try:
+            return self.state() == "normal" and self.focus_displayof() is not None
+        except (tk.TclError, KeyError):
+            return False
+
+    def _game_check(self, now: bool = False) -> None:
+        """Ask whether the game runs on a worker, never on the window's thread: on a Mac the
+        core starts ``ps`` and waits for it (0.2 s each, once 1.2 s, every 4 s: a tester's
+        D3). One ask at a time; its answer comes back through after() and is applied as
+        :meth:`_check_running` applies it. Every WATCH_MS while the window is in front, every
+        :data:`GAME_IDLE_S` while it is behind or minimized, and at once (``now``) as it comes
+        back and as a change starts. Nothing is less safe for it: the core refuses a write
+        while the game runs, looked at the moment it writes."""
+        if self._game_asking:
+            return
+        since = time.monotonic() - self._game_asked
+        due = WATCH_MS / 1000 - 0.25 if self._in_front() else GAME_IDLE_S
+        if not now and since < due:
+            return
+        self._game_seq += 1
+        seq, box = self._game_seq, {}
+        self._game_asking, self._game_asked = True, time.monotonic()
+
+        def ask() -> None:
+            try:
+                box["running"] = api.game_running()
+            except Exception:  # noqa: BLE001 - cannot tell: read-only, as for None
+                log.exception("whether the game runs could not be told")
+                box["running"] = None
+        worker = threading.Thread(target=ask, name="savecraft-game-check", daemon=True)
+        worker.start()
+
+        def landed() -> None:
+            if worker.is_alive():
+                try:
+                    self.after(50, landed)
+                except tk.TclError:             # the window is gone
+                    pass
+                return
+            self._game_asking = False
+            try:
+                self._apply_running(box.get("running"), seq)
+            except tk.TclError:                 # the window is going
+                pass
+        try:
+            self.after(50, landed)
+        except tk.TclError:
+            self._game_asking = False
+
+    def _back_in_front(self) -> None:
+        """The window has the keyboard again: the game looked for at once, and the saves."""
+        self._game_check(now=True)
+        self._check_changes()
+
+    def _apply_running(self, running: object, seq: int) -> None:
+        if seq < self._game_applied:
+            return                              # an older answer than one applied already
+        self._game_applied = seq
         if running != self._running:
             self._running = running
             if running is not False:
@@ -1373,7 +1589,7 @@ class App(tk.Tk):
                         log.exception("a page could not follow the game's state")
 
     def _check_changes(self) -> None:
-        self._check_running()
+        self._game_check()
         if self.working or self.checking:
             return                      # the next check reads what changed meanwhile
         if self.stale and not self._loading and time.monotonic() >= self._retry_at:
@@ -1771,3 +1987,9 @@ def main() -> None:
     dpi_aware()
     vault = test_vault()
     App(vault_root=vault, folders=test_saves(vault)).mainloop()
+
+
+#: The pointer while the saves are read: Windows' "app starting" (the arrow with the
+#: hourglass); Tk has none elsewhere, where the watch is shown.
+_READ_CURSOR = "starting" if sys.platform == "win32" else "watch"
+

@@ -15,6 +15,36 @@ import pytest
 
 from . import cpu_share
 
+# --- a turn of Tk's events that always comes back ------------------------------------------
+#
+# ``update()`` returns only once no event waits. On a Mac (Tk 8.6) drawing can outlast the
+# timers a window runs, so one is always due and ``update()`` never returned: the app's own
+# waits hung for minutes (D1, actions.pump), and once a full run hung at 97% inside a test's
+# ``root.update()`` (a tester's T3). In the tests every ``update()`` handles what waits, as
+# before, but for at most UPDATE_MOST_S, then comes back: a test that needs more turns asks
+# again (test_gui.pump loops).
+UPDATE_MOST_S = 2.0
+
+
+def _bounded_update(self) -> None:
+    import _tkinter
+    import time
+    end = time.perf_counter() + UPDATE_MOST_S
+    flags = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
+    while self.tk.dooneevent(flags) and time.perf_counter() < end:
+        pass
+
+
+def _bound_tk_update() -> None:
+    try:
+        import tkinter
+    except ImportError:                 # no Tk here: nothing to bound
+        return
+    tkinter.Misc.update = _bounded_update
+
+
+_bound_tk_update()
+
 
 def pytest_configure(config):
     """At most four xdist workers, off one of the fastest cores, at idle priority, so the user

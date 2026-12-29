@@ -23,7 +23,7 @@ AT_START = True
 
 
 def startup(app) -> None:
-    """Say what an update that failed left to say (Linux), ask once, then check quietly at most
+    """Say what an update that failed left to say (Linux, macOS), ask once, then check quietly at most
     once a day."""
     if said := updates.at_start():
         messagebox.showwarning("Install update", said, parent=app)
@@ -118,7 +118,8 @@ def show_bar(app, release) -> None:
     app.release = release
     app.update_text.set(f"Version {release.version} of NMS Savecraft is out: you have "
                         f"{__version__}.")
-    # Install update only where it would work: the packaged app, on Windows or Linux, and a
+    # Install update only where it would work: the packaged app, on Windows, Linux or an Apple
+    # silicon Mac, and a
     # release with its kit attached
     if updates.can_install(release)[0]:
         app.install_button.pack(side="right", padx=(0, 6), before=app.page_button)
@@ -247,6 +248,7 @@ def _leave(app) -> None:
 
 def _download(app, release):
     """Fetch and check the release behind a progress bar; ``None`` on any failure (said)."""
+    from . import actions               # pump(): a turn that always comes back (a Mac, D1)
     earlier = getattr(app, "update_worker", None)
     if earlier is not None and earlier.is_alive():
         # Esc closed its window, not its download: a second one would share its folder
@@ -281,7 +283,7 @@ def _download(app, release):
             got, total = box.get("progress", (0, 0))
             if total and got >= total:          # downloaded: the steps after it, said one by one
                 measured = _show_step(bar, label, release.version, box.get("stage"), measured)
-                app.update()
+                actions.pump(app)
                 time.sleep(0.05)
                 continue
             if total:
@@ -300,7 +302,7 @@ def _download(app, release):
             elif got:
                 label.configure(text=f"Downloading version {release.version}: "
                                      f"{got / 1_048_576:.1f} MB")
-            app.update()
+            actions.pump(app)
             time.sleep(0.05)
     except tk.TclError:
         return None                             # the window went: nothing was installed
@@ -358,6 +360,7 @@ def _progress(app, version: str):
     """A wait window with a progress bar, over the main one. Esc or its close box stops the
     install: nothing is installed until Savecraft closes, and what was downloaded so far is
     tidied away at a later start (``updates.clean_temp``)."""
+    from . import actions
     from .widgets import centre_over, closes_on_escape
     win = tk.Toplevel(app)
     win.title(messagebox.window_title("Installing update"))
@@ -372,7 +375,7 @@ def _progress(app, version: str):
     centre_over(win, app)
     closes_on_escape(win)
     win.grab_set()
-    win.update()
+    actions.pump(win)                   # drawn now; never update(): on a Mac it may not return (D1)
     return win, bar, label
 
 

@@ -26,7 +26,11 @@ def _writing(app, on: bool) -> None:  # noqa: F811
 
 
 def _focus(app) -> str:  # noqa: F811
-    return str(app.tk.call("focus")) or str(app.tk.call("focus", "-lastfor", app._w))
+    """Where the main window's keys go: the widget Tk gives its keyboard to as the keys arrive
+    there (``focus -lastfor``). Never ``focus`` alone, which names the widget with the
+    system's keyboard now: on a Mac, with four workers' windows in front, a test window often
+    has none, and the guard is what matters (_keys_aside sets it either way)."""
+    return str(app.tk.call("focus", "-lastfor", app._w))
 
 
 def test_while_a_change_is_made_no_key_or_bind_all_reaches_the_window(app):  # noqa: F811
@@ -245,6 +249,7 @@ def test_duplicate_refuses_a_slot_taken_while_it_asked(app, monkeypatch):  # noq
 def test_an_editor_s_change_made_after_the_saves_were_read_again_is_refused(app, monkeypatch):  # noqa: F811
     from nms_savecraft.gui import editship
     swift = next(c for c in app.snapshot.index.copies if c.asset.name == "Swift")
+    monkeypatch.setattr(actions.api, "game_running", lambda: False)   # never the real game's
     said = []
     from nms_savecraft.gui import messagebox
     monkeypatch.setattr(messagebox, "showinfo", lambda t, text, **k: said.append(text))

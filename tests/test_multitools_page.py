@@ -188,3 +188,29 @@ def test_the_keyboard_choosing_a_tool_lets_the_other_go(window):
     fire(page.rings[("tool", 2)], "<space>")
     page.update()
     assert _boxed(page) == [("tool", 2)] and page.stored is None
+
+
+def test_a_dragged_tool_carries_its_picture_and_it_goes_when_let_go(window):
+    """GGF 2026-12-29: dragging a multi-tool to the rack shows its picture moving, as on
+    Ship slots; its name while the picture is not drawn; gone when let go."""
+    from types import SimpleNamespace
+    import tkinter as tk
+    page = _page(window)
+    page.images[("tool", 0)] = tk.PhotoImage(width=20, height=10)
+    at = page.rings[("tool", 0)]
+    x, y = at.winfo_rootx() + 5, at.winfo_rooty() + 5
+    page._press(SimpleNamespace(x_root=x, y_root=y), ("tool", 0))
+    page._motion(SimpleNamespace(x_root=x + 2, y_root=y + 2))
+    assert page._ghost is None                                   # a click is not a drag yet
+    page._motion(SimpleNamespace(x_root=x + 40, y_root=y + 40))
+    ghost = page._ghost
+    assert ghost is not None and ghost.winfo_exists()
+    assert str(ghost.winfo_children()[0].cget("image")) == str(page.images[("tool", 0)])
+    page._release(SimpleNamespace(x_root=-5000, y_root=-5000, state=0))   # over nothing
+    assert page._ghost is None and not ghost.winfo_exists()
+    page.images.clear()
+    page._press(SimpleNamespace(x_root=10, y_root=10), ("stored", 0))
+    page._motion(SimpleNamespace(x_root=60, y_root=60))
+    assert page._ghost.winfo_children()[0].cget("text")          # its name, while undrawn
+    page._release(SimpleNamespace(x_root=-5000, y_root=-5000, state=0))
+    assert page._ghost is None

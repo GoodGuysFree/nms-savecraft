@@ -323,7 +323,10 @@ class AssetsPage(ttk.Frame):
         self.collapse_btn = ttk.Button(bar, text="Collapse all", command=self.collapse_all)
         self.collapse_btn.pack(side="left", padx=(0, 14))
         for p, var in self.platforms.items():
-            ttk.Checkbutton(bar, text=present.PLATFORM_NAMES[p], variable=var, command=self.fold).pack(side="left", padx=2)
+            box = ttk.Checkbutton(bar, text=present.PLATFORM_NAMES[p], variable=var,
+                                  command=self.fold)
+            box.pack(side="left", padx=2)
+            self.app.follow_platform(box, p)    # greyed while no save of that platform is here
         ttk.Checkbutton(bar, text="One row per asset", variable=self.one_per_asset,
                         command=self.fold).pack(side="left", padx=(14, 0))
         ttk.Checkbutton(bar, text="Hide exocraft I can't make current", variable=self.hide_exo,

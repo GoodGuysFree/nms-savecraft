@@ -26,6 +26,7 @@ def test_a_look_that_does_not_hold_the_window_still_stops_a_change():
     assert actions.busy(None, "Looking...", work) == "found"         # no window: just runs
     app2 = _app()
     app2.update = app2.update_idletasks = lambda: None
+    app2.tk = SimpleNamespace(dooneevent=lambda flags: 0)   # actions.pump's turn: nothing waits
     app2.indicate = lambda: None
     seen.clear()
 

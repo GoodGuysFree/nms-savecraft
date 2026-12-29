@@ -54,6 +54,27 @@ def heading(release: Release) -> str:
 
 
 TEXT = """\
+## 0.1.8 - 2026-12-29
+
+- Credits: a Contributors section.
+  - The Credits page now thanks the people who contributed tests, fixes and tools to Savecraft.
+- An expedition part is shown, and its currencies change.
+  - On the Saves page, Currencies now shows an expedition part's own Units, Nanites and Quicksilver beside the main game's when the save keeps one, and changes either or both as one change. Collect all Quicksilver still works on the main game's.
+  - The Saves page marks a save that keeps an expedition part beside its main game with "+ Expedition" after its name; point at it for what that means.
+- On a Mac, changes no longer wait for minutes.
+  - On a Mac a change made in a few seconds could keep the window waiting for minutes (up to five, with the hourglass), and Apply over a minute, on a big Inventories page: the window's wait now looks at its work again at least every 50 ms, however busy drawing keeps it.
+  - Savecraft looks whether No Man's Sky is running without holding up the window (on a Mac each look held it for a fifth of a second, every 4 seconds), every 4 seconds while Savecraft is in front, every 20 seconds while it is behind another window or minimized, and at once when it comes back to the front or a change starts.
+  - On a Mac the look itself no longer starts a program: it reads the list of running programs directly (with NMS Save Vault core 0.7.5).
+- macOS: Savecraft can update itself.
+  - On an Apple silicon Mac, Install update now downloads the new version and puts it in Savecraft's folder, as on Windows and Linux, from 0.1.8 to the next version on. This has not been tried on a Mac yet: if the update cannot be put in place, the old version is put back.
+- Dragging a multi-tool shows it moving.
+  - On Multi-tools, a multi-tool dragged to the rack storage or to an empty slot carries its picture under the mouse (its name while its picture is still being drawn), as ships do on Ship slots.
+- Install update no longer runs a script on Windows.
+  - Windows: the downloaded version's own launcher (Python's signed pythonw.exe, checked before it runs) now puts it in place, instead of a .cmd script. An antivirus that guards folders such as Documents asked before an unknown script changed Savecraft's files there; it is expected to ask less now, but that is not yet tried with such an antivirus. It takes effect from the update after 0.1.8: 0.1.7 still installs 0.1.8 with its script.
+- A box shows what Savecraft is doing, on every page.
+  - While Savecraft makes or writes a change, or reads the saves, the window takes no click or key until it ends (on a Mac clicks could get through before), and once that has taken more than a second and a half a box in the middle of the window says what Savecraft is doing, with a moving bar. It replaces the small bar at the bottom left.
+  - Over a greyed button, check box or menu button the pointer is the "not allowed" sign (a circle with a line across it); everywhere else it stays the usual arrow.
+
 ## 0.1.7 - 2026-12-27
 
 - Quick clicks no longer break an asset's card.

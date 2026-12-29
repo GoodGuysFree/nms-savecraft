@@ -22,14 +22,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from nms_savecraft import smallupdate, updates  # noqa: E402
 
-_KIT = re.compile(r"^NMSSavecraft-(\d+\.\d+\.\d+)-(?:(windows)\.zip|(linux-x86_64)\.tar\.gz)$")
+_KIT = re.compile(r"^NMSSavecraft-(\d+\.\d+\.\d+)-(?:(windows)\.zip"
+                  r"|(linux-x86_64|macos-arm64)\.tar\.gz)$")
 
 
 def _version(path: Path) -> tuple[str, str]:
     """(version, platform) of a kit."""
     match = _KIT.match(path.name)
     if not match:
-        raise ValueError(f"{path.name} is no Windows or Linux kit")
+        raise ValueError(f"{path.name} is no Windows, Linux or macOS kit")
     sums = path.with_name(path.name + ".sha256").read_text(encoding="utf-8").split()
     if sums[0].lower() != hashlib.sha256(path.read_bytes()).hexdigest():
         raise ValueError(f"{path.name} does not match its .sha256")

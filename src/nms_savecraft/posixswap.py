@@ -1,4 +1,4 @@
-"""Installing an update on Linux: the hand-over, once ``updates.prepare`` has the new version
+"""Installing an update on Linux and macOS: the hand-over, once ``updates.prepare`` has the new version
 whole and checked in ``.update`` inside the install folder.
 
 It is put together inside the install folder, so that putting it in place is only renames on
@@ -9,6 +9,12 @@ again. What went wrong is left in ``.update/result``, which the next start shows
 
 Every running Savecraft holds a shared lock on its install folder; an update needs that lock
 alone, so it never changes the folder under another open window.
+
+On macOS the kit's folder also holds NMSSavecraft.app, a thin bundle whose launcher runs the
+folder's ``_runtime``; it is one of the names put in place like the others. Its launcher runs
+Savecraft as a child, so the script's pipe ends when Savecraft does, not the launcher; the
+launcher only logs after that, from a file already open. The script starts the new version
+with the folder's own launcher, as on Linux. Not yet tried on a Mac.
 """
 from __future__ import annotations
 

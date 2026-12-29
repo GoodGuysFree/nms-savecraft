@@ -41,6 +41,9 @@ GROUPS = {"Nothing": None, "Kind": "kind", "Save": "save", "Platform": "platform
 FETCH, NOTES, EXPORT, DELETE = ("Fetch back...", "Notes...", itemactions.EXPORT,
                                 "Delete from storage...")
 RESTORE = "Put back an older storage..."
+#: Why it is greyed: no older copy yet.
+NO_OLDER = ("The vault keeps no older copy of the storage yet: each full backup (Settings, "
+            "Make full backup now) makes one.")
 WAITING = "waiting"                     # a held change parks it: muted until it is applied
 GONE = "gone"                           # a held change fetches it back: struck through
 #: Its Parked column while a held change parks it.
@@ -244,6 +247,7 @@ class StoragePage(ttk.Frame):
                          "change_states", None)
         if again or getattr(self, "_read", None) is None:
             self._read = actions.stored_items(self.app), storage.stranded(states)
+            self._older_state()
         (found, self.bad, trouble), stranded = self._read
         held = getattr(self.app, "held", None)
         changes = list(held.changes) if held is not None else []
@@ -294,6 +298,19 @@ class StoragePage(ttk.Frame):
             self.tree.selection_set(again)
             self.tree.see(again)
         self._show_card()
+
+    def _older_state(self) -> None:
+        """Put back an older storage... greyed, saying why, while the vault keeps no older copy
+        of the storage (each full backup makes one; a put back keeps one too). Looked at as
+        the list is read again: after a read of the saves, a backup, a park or a put back."""
+        copies_of = getattr(actions.api, "storage_copies", None)
+        try:
+            n = len(copies_of(self.app.vault_root)) if copies_of is not None else None
+        except Exception:  # noqa: BLE001 - not known: the button finds out and says so
+            n = None
+        why = NO_OLDER if n == 0 else ""
+        self.restore_btn.state(["disabled"] if why else ["!disabled"])
+        itemactions.tip(self.restore_btn, why)
 
     def selected(self) -> Row | None:
         sel = self.tree.selection()

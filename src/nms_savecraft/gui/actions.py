@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 import tkinter as tk
+import _tkinter
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -142,6 +143,23 @@ def said_after_write(app, text: str) -> None:
 WRITING = "A change is being written; try again when it is done."
 
 
+#: The longest one turn of a wait keeps to the window's events before it looks at its work again
+PUMP_S = 0.05
+_PUMP_FLAGS = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
+
+
+def pump(app: tk.Misc, most: float = PUMP_S) -> None:
+    """The window's events, for at most ``most`` seconds: a wait's turn (it keeps painting and
+    answering), back in time to see its work has ended. ``app.update()`` returns only once
+    nothing is waiting; on a Mac (Tk 8.6) one pass of drawing a big window outlasts the 100 ms
+    timers, so something always was, and a change made in 3 s was waited for 312 s (a tester's
+    debug build, 2026-12-29: 93% of it inside Tk, 1.5 s for a turn with nothing
+    to do)."""
+    end = time.perf_counter() + most
+    while app.tk.dooneevent(_PUMP_FLAGS) and time.perf_counter() < end:
+        pass
+
+
 def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
          why: str = "") -> object:
     """``work()`` run off the Tk thread, so the window keeps painting while a big save is
@@ -157,6 +175,9 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
         return work()
     if not hold:
         return _looking(app, text, work)
+    check = getattr(app, "_game_check", None)
+    if check is not None and app._in_front():   # the banner up to date as a change starts
+        check(now=True)                         # (D3); a window not in use has its own pace
     box: dict = {}
     # the window's background read steps aside meanwhile: one Python runs both
     # (a first start after an update: "4 or 5 seconds per ship")
@@ -186,7 +207,7 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
         worker.start()
         while worker.is_alive():
             try:
-                app.update()
+                pump(app)
             except tk.TclError:             # the window went away: wait for the write
                 break
             turns += 1
@@ -239,7 +260,7 @@ def _looking(app, text: str, work: Callable[[], object]) -> object:
         worker.start()
         while worker.is_alive():
             try:
-                app.update()
+                pump(app)
             except tk.TclError:             # the window went away: wait for the look
                 break
             worker.join(0.02)
@@ -5854,16 +5875,18 @@ def take_player_look(app, place: Place | list[Place]) -> held.Change | None:
 
 
 def set_currencies(app, place: Place) -> None:
-    """A small window with the three currencies of the main game; the ones changed are one
-    held change together (S12: a dialog that changes several values together is one change,
-    one undo)."""
+    """A small window with the three currencies of the main game, and of the expedition part
+    beside them when the save keeps one; the ones changed are one held change together (S12: a
+    dialog that changes several values together is one change, one undo)."""
     # why, before the window
     if _working(app) or not _ready(app, [place], title="Currencies"):
         return
     try:
         store = app.held
         root = busy(app, "Reading the save...", lambda: _root_now(app, store, place))
-        now = edits.currencies(root, "base")
+        parts = ["base"] + (["expedition"] if edits.has_expedition(root) else [])
+        now_of = {c: edits.currencies(root, c) for c in parts}
+        now = now_of["base"]
     except (OSError, ValueError, api.SaveDecodeError, edits.EditError) as exc:
         messagebox.showinfo("Currencies",
                             f"That save cannot be read now: {why(exc)}", parent=app)
@@ -5875,34 +5898,52 @@ def set_currencies(app, place: Place) -> None:
     frm = ttk.Frame(win, padding=14)
     frm.pack(fill="both", expand=True)
     messagebox.window_heading(win, app, "Currencies", frm)
-    values = {}
-    for row, (name, value) in enumerate(now.items()):
+    entries = {}                        # (context, currency) -> its box
+    top = 0
+    if len(parts) > 1:                  # a column each, headed
+        for col, context in enumerate(parts, start=1):
+            head = ttk.Label(frm, text="Main game" if context == "base" else "Expedition",
+                             font=app.f["bold"])
+            head.grid(row=0, column=col, padx=8, pady=(0, 4))
+            if context == "expedition":
+                from .itemactions import tip    # here: itemactions imports this module
+                tip(head, EXPEDITION_CURRENCIES)
+        top = 1
+    for row, name in enumerate(now, start=top):
         ttk.Label(frm, text=name).grid(row=row, column=0, sticky="w", pady=3)
-        var = tk.StringVar(value="" if value is None else str(value))
-        ttk.Entry(frm, textvariable=var, width=16).grid(row=row, column=1, padx=8, pady=3)
-        values[name] = var
+        for col, context in enumerate(parts, start=1):
+            value = now_of[context][name]
+            var = tk.StringVar(value="" if value is None else str(value))
+            ttk.Entry(frm, textvariable=var, width=16).grid(row=row, column=col, padx=8, pady=3)
+            entries[(context, name)] = var
+
+    def changed(context: str, name: str) -> bool:
+        was = now_of[context][name]
+        return entries[(context, name)].get().strip().replace(",", "") != (
+            "" if was is None else str(was))
 
     def apply() -> None:
-        wanted = {}
-        for name, var in values.items():
-            text = var.get().strip().replace(",", "")
-            if text == ("" if now[name] is None else str(now[name])):
+        wanted: dict[str, dict[str, int]] = {}
+        for (context, name), var in entries.items():
+            if not changed(context, name):
                 continue
+            text = var.get().strip().replace(",", "")
             try:
                 if not (text.isascii() and text.isdecimal()):
                     raise ValueError
-                wanted[name] = int(text)
+                wanted.setdefault(context, {})[name] = int(text)
             except ValueError:
-                messagebox.showinfo("Currencies", f"{name} must be a whole number.", parent=win)
+                part = "" if len(parts) == 1 else (
+                    " (main game)" if context == "base" else " (expedition)")
+                messagebox.showinfo("Currencies", f"{name}{part} must be a whole number.",
+                                    parent=win)
                 return
         win.destroy()
         if wanted:                      # one change for all of them: one undo puts all back
-            run_edit(app, place, lambda r: edits.set_currencies(r, "base", wanted))
+            run_edit(app, place, lambda r: edits.set_currencies_of(r, wanted))
 
     def collect() -> None:
-        typed = any(var.get().strip().replace(",", "") != ("" if now[name] is None
-                                                           else str(now[name]))
-                    for name, var in values.items())
+        typed = any(changed(c, n) for c, n in entries)
         # its own change: amounts typed here are let go, after asking
         if typed and not messagebox.askyesno(
                 "Collect all Quicksilver",
@@ -5914,7 +5955,8 @@ def set_currencies(app, place: Place) -> None:
         collect_quicksilver(app, place)
 
     buttons = ttk.Frame(frm)
-    buttons.grid(row=len(values), column=0, columnspan=2, sticky="e", pady=(10, 0))
+    buttons.grid(row=top + len(now), column=0, columnspan=1 + len(parts), sticky="e",
+                 pady=(10, 0))
     ttk.Button(buttons, text="Change", style="Accent.TButton", command=apply).pack(side="right")
     ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="right", padx=6)
     # "a button 'Collect all Quicksilver'": every other save's, into this one
@@ -5922,6 +5964,12 @@ def set_currencies(app, place: Place) -> None:
                                                                               padx=(0, 12))
     closes_on_escape(win)           # as Cancel, before a click in it
     centre_over(win, app)
+
+
+#: The tooltip of the Currencies window's expedition column.
+EXPEDITION_CURRENCIES = ("This save also keeps an expedition part, with its own Units, Nanites "
+                         "and Quicksilver: what the game shows while it plays the expedition. "
+                         "Collect all Quicksilver works on the main game's.")
 
 
 def collect_quicksilver(app, place: Place, others: list[Place] | None = None):

@@ -312,13 +312,26 @@ class Driver:
     def go(self, label: str):
         """Show a page as a person does: its name clicked, then the page there and the window
         ready (``yield from d.go("Saves")``)."""
-        yield self.nav(label)
+        yield from self.nav(label)
         yield self.wait_page(label)
 
-    def nav(self, label: str) -> Action:
-        """Click a page's name in the side bar. The window ignores the click while it works
-        (as it does a person's): :meth:`wait_page` waits until the page is shown."""
-        return self.click(self.app.nav_buttons[self.page_key(label)])
+    def nav(self, label: str):
+        """Click a page's name in the side bar, once the window takes clicks: while Savecraft
+        works it holds the window (the hourglass, after a moment a box) and a click then is
+        lost, as a person's is (``yield from d.nav("Saves")``). :meth:`wait_page` then waits
+        until the page is shown."""
+        yield self.wait("the window to take clicks", lambda: not self.held() or None, 120)
+        yield self.click(self.app.nav_buttons[self.page_key(label)])
+
+    def held(self) -> bool:
+        """Whether the window takes no click now: held while Savecraft works (App.indicate)."""
+        app = self.app
+        try:
+            busy = bool(int(app.tk.call("tk", "busy", "status", app._w)))
+        except tk.TclError:
+            return False
+        grab = getattr(app, "_grabber", None)
+        return busy or (grab is not None and str(app.grab_current() or "") == str(grab))
 
     def type(self, widget: tk.Misc, text: str, *, clear: bool = True) -> Action:
         def perform():

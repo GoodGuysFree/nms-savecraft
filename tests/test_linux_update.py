@@ -62,12 +62,27 @@ def test_each_system_takes_its_own_kit(monkeypatch):
                            "browser_download_url": f"{SITE}/a-{end}"}
                           for end in ("linux-x86_64.tar.gz", "linux-x86_64.tar.gz.sha256",
                                       "macos-arm64.tar.gz", "windows.zip")]}
-    for key, end in ((KEY, "linux-x86_64.tar.gz"), ("windows", "windows.zip")):
+    for key, end in ((KEY, "linux-x86_64.tar.gz"), ("windows", "windows.zip"),
+                     ("macos-arm64", "macos-arm64.tar.gz")):
         monkeypatch.setattr(updates, "platform_key", lambda key=key: key)
         assert updates._pick_asset(payload)[1:] == (f"a-{end}", 5, "b" * 64)
 
 
-def test_macos_has_no_updater_yet(monkeypatch):
+@pytest.mark.parametrize("system, machine, key", [
+    ("darwin", "arm64", "macos-arm64"),     # the Apple silicon kit updates itself (0.1.8)
+    ("darwin", "x86_64", ""),               # an Intel Mac has no kit, so no updater
+    ("linux", "x86_64", "linux-x86_64"),
+    ("linux", "aarch64", ""),
+])
+def test_each_system_s_updater_and_which_have_none(monkeypatch, system, machine, key):
+    if os.name == "nt":
+        monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(updates.platform, "machine", lambda: machine)
+    assert updates.platform_key() == key
+
+
+def test_a_system_with_no_updater_says_so(monkeypatch):
     monkeypatch.setattr(updates, "platform_key", lambda: "")
     ok, why = updates.can_install()
     assert not ok and "on this system" in why
@@ -260,3 +275,61 @@ def test_the_old_files_a_failed_update_kept_are_never_cleaned_away(tmp_path):
     posixswap._preparing = False
     posixswap.clean(tmp_path)
     assert (work / "old" / "_runtime").is_dir()
+
+
+# --- macOS: the Linux updater on the Apple silicon kit (not yet tried on a Mac) ---------------
+
+MAC = "macos-arm64"
+
+
+def _mac_tar(where: Path, version: str, tree: dict | None = None) -> Path:
+    """A macOS kit: the folder's launcher, the runtime, and NMSSavecraft.app beside them."""
+    tree = dict(tree if tree is not None else _tree(version))
+    tree["NMSSavecraft.app/Contents/Info.plist"] = (b"<plist/>", 0o644)
+    tree["NMSSavecraft.app/Contents/MacOS/NMSSavecraft"] = (b"#!/bin/sh\nexit 0\n", 0o755)
+    path = _tar(where, version, tree)
+    mac = path.with_name(path.name.replace(KEY, MAC))
+    path.replace(mac)
+    path.with_name(path.name + ".sha256").unlink()
+    mac.with_name(mac.name + ".sha256").write_text(
+        f"{hashlib.sha256(mac.read_bytes()).hexdigest()}  {mac.name}\n", encoding="utf-8")
+    return mac
+
+
+def test_a_mac_kit_unpacks_with_its_app_and_the_runtime_goes_in_last(tmp_path, monkeypatch):
+    monkeypatch.setattr(updates, "LAUNCHER", "NMSSavecraft")     # the Mac's, off a Mac too
+    app_dir = updates.unpack_tar(_mac_tar(tmp_path, "0.1.8"), tmp_path / "unpacked")
+    assert (app_dir / "NMSSavecraft.app" / "Contents" / "MacOS" / "NMSSavecraft").is_file()
+    names = posixswap.names(app_dir)
+    assert "NMSSavecraft.app" in names and names[-1] == "_runtime"
+    assert updates.staged_version(app_dir) == "0.1.8"
+
+
+def test_a_mac_update_kit_is_made_and_read_with_its_app(tmp_path, monkeypatch):
+    import zipfile
+    monkeypatch.setattr(updates, "platform_key", lambda: MAC)
+    tree = {k: v for k, v in _tree("0.1.8").items() if k != "_runtime/python/share/E/x"}
+    newer = {k: v for k, v in _tree("0.1.9").items() if k != "_runtime/python/share/E/x"}
+    kit = builder.make(_mac_tar(tmp_path, "0.1.8", tree), _mac_tar(tmp_path, "0.1.9", newer),
+                       tmp_path)
+    assert kit.name == "NMSSavecraft-0.1.8-to-0.1.9-macos-arm64.update"
+    with zipfile.ZipFile(kit) as z:
+        held = smallupdate._read_manifest(z, smallupdate.Kit("0.1.8", "0.1.9", "", "", 1, ""))
+    assert "NMSSavecraft.app/Contents/MacOS/NMSSavecraft" in held.programs
+    assert ("_runtime/python/bin/python3", "python3.12") in held.links
+
+
+def test_on_a_mac_two_names_that_differ_only_in_case_are_refused(tmp_path, monkeypatch):
+    """A Mac's disk, like Windows', takes them for one file: such a kit is not used there."""
+    import zipfile
+    monkeypatch.setattr(updates, "platform_key", lambda: MAC)
+    kit = builder.make(_mac_tar(tmp_path, "0.1.8"), _mac_tar(tmp_path, "0.1.9"), tmp_path)
+    with zipfile.ZipFile(kit) as z, pytest.raises(updates.UpdateInstallError, match="should not"):
+        smallupdate._read_manifest(z, smallupdate.Kit("0.1.8", "0.1.9", "", "", 1, ""))
+
+
+def test_a_mac_kit_is_not_taken_for_a_linux_one(tmp_path, on_linux):
+    import zipfile
+    kit = builder.make(_mac_tar(tmp_path, "0.1.8"), _mac_tar(tmp_path, "0.1.9"), tmp_path)
+    with zipfile.ZipFile(kit) as z, pytest.raises(updates.UpdateInstallError, match="not the kit"):
+        smallupdate._read_manifest(z, smallupdate.Kit("0.1.8", "0.1.9", "", "", 1, ""))

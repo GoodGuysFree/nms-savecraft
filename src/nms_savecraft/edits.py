@@ -232,6 +232,28 @@ def set_currencies(root: dict, context: str, amounts: dict[str, int]) -> Edit:
     return Edit(", ".join(p.what for p in parts), tuple(c for p in parts for c in p.changes))
 
 
+def set_currencies_of(root: dict, wanted: dict[str, dict[str, int]]) -> Edit:
+    """Currencies of the main game and of the expedition part together (``wanted``: context ->
+    currency -> amount): one change, so one undo puts them all back."""
+    parts = [(context, set_currencies(root, context, amounts))
+             for context, amounts in wanted.items() if amounts]
+    if not parts:
+        raise EditError("Nothing to change.")
+    if len(parts) == 1 and parts[0][0] == "base":
+        return parts[0][1]
+    what = "; ".join(f"{'main game' if c == 'base' else 'expedition'}: {e.what}" for c, e in parts)
+    return Edit(what, tuple(ch for _c, e in parts for ch in e.changes))
+
+
+def has_expedition(root: dict) -> bool:
+    """Whether the save keeps an expedition part (its own PlayerStateData)."""
+    try:
+        psd_path(root, "expedition")
+    except EditError:
+        return False
+    return True
+
+
 def collect(have: int, others: list[tuple[object, int]],
             most: int = CURRENCIES["Quicksilver"][1]) -> tuple[int, list[tuple[object, int]]]:
     """Collect all Quicksilver: what a save holds after taking each of

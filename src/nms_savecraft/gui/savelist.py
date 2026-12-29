@@ -103,10 +103,13 @@ class SaveFilter:
         """The ticks, in a bar for ``parent`` to place, laid out in rows as wide as it (none
         cut off in a narrow pane): Steam, Xbox, GOG and (``sort``) Sort by name."""
         frame = FlowBar(parent)
+        follow = getattr(self.app, "follow_platform", None)
         for n, p in enumerate(PLATFORMS):
-            frame.add(ttk.Checkbutton(frame, text=present.PLATFORM_NAMES[p],
-                                      variable=self.platforms[p], command=self.changed),
-                      group=n == 0)
+            box = ttk.Checkbutton(frame, text=present.PLATFORM_NAMES[p],
+                                  variable=self.platforms[p], command=self.changed)
+            frame.add(box, group=n == 0)
+            if follow is not None:      # greyed while no save of that platform is here
+                follow(box, p)
         if sort:
             self.by_name_box = ttk.Checkbutton(frame, text="Sort by name", variable=self.by_name,
                                                command=self.changed)

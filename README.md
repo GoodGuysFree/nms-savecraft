@@ -6,7 +6,7 @@ almost every change can be undone.
 
 ## Status
 
-0.1.7 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
+0.1.8 is the current release, for No Man's Sky 7.16 on Steam, GOG and Xbox (Game Pass on
 PC). About 5,200 tests (`uv run --extra dev pytest`).
 Development needs the [NMS Save Vault](https://github.com/GoodGuysFree/nms-save-vault)
 checkout beside this one, in a folder named `NMSVault`: its core library comes from there.
@@ -33,8 +33,14 @@ On Windows:
    the Python Software Foundation's signed `pythonw.exe` renamed; Savecraft has no signature of
    its own. Choose **More info**, then **Run anyway**.
 4. Some antivirus programs (Bitdefender, for one) may flag or quarantine Savecraft, as a new
-   program without a signature. It is a false alarm: check the download against its `.sha256`
-   file, then restore it and add an exception for the `NMSSavecraft` folder.
+   program without a signature, or call it "masquerading" (MITRE T1036) because
+   `NMSSavecraft.exe` is Python's `pythonw.exe` under another name. It is a false alarm: check
+   the download against its `.sha256` file, then restore it and add an exception for the
+   `NMSSavecraft` folder.
+5. An antivirus that guards folders such as Documents or Desktop (Norton 360, for one) may ask
+   before **Install update** replaces Savecraft's files there. Allowing it is safe. To avoid the
+   question, run `install.bat` once: it puts Savecraft in `%LOCALAPPDATA%\Programs`, which such
+   protection does not guard.
 
 It carries the game data it needs (item names, icons, pictures) for the game version it was
 built for. It changes saves from game version 7.00 on (an older version's after a question, a

@@ -55,6 +55,10 @@ WORKERS = "4"
 TEST_LIMIT = 150
 #: The first version whose updater takes update kits: one from an older version has no use.
 FIRST_WITH_KITS = (0, 1, 2)
+#: ... on macOS, whose updater came later (0.1.8): an update kit from an older Mac kit has no use.
+FIRST_WITH_KITS_BY_KIT = {"macos-arm64.tar.gz": (0, 1, 8)}
+#: The kits an update kit is made for.
+UPDATED_KITS = ("windows.zip", "linux-x86_64.tar.gz", "macos-arm64.tar.gz")
 
 
 class ReleaseError(Exception):
@@ -595,8 +599,8 @@ def version_before(version: str, root: Path = ROOT) -> str | None:
 
 
 def update_kits(version: str, root: Path = ROOT) -> list[Path]:
-    """The small updates from the release before, for Windows and for Linux."""
-    made = [update_kit(version, root, kit) for kit in ("windows.zip", "linux-x86_64.tar.gz")]
+    """The small updates from the release before, for Windows, Linux and macOS."""
+    made = [update_kit(version, root, kit) for kit in UPDATED_KITS]
     return [path for path in made if path is not None]
 
 
@@ -606,7 +610,8 @@ def update_kit(version: str, root: Path = ROOT, kit: str = "windows.zip") -> Pat
     no updater would. No kit of the release before is an error: without its update kit, every
     user of an older version downloads the whole kit."""
     old = version_before(version, root)
-    if old is None or tuple(map(int, old.split("."))) < FIRST_WITH_KITS:
+    if old is None or tuple(map(int, old.split("."))) < FIRST_WITH_KITS_BY_KIT.get(
+            kit, FIRST_WITH_KITS):
         say(f"no update kit: {old or 'nothing'} before {version} cannot use one")
         return None
     dist = root / "dist"
