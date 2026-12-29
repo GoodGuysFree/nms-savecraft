@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 import tkinter as tk
+import _tkinter
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -142,6 +143,23 @@ def said_after_write(app, text: str) -> None:
 WRITING = "A change is being written; try again when it is done."
 
 
+#: The longest one turn of a wait keeps to the window's events before it looks at its work again
+PUMP_S = 0.05
+_PUMP_FLAGS = _tkinter.ALL_EVENTS | _tkinter.DONT_WAIT
+
+
+def pump(app: tk.Misc, most: float = PUMP_S) -> None:
+    """The window's events, for at most ``most`` seconds: a wait's turn (it keeps painting and
+    answering), back in time to see its work has ended. ``app.update()`` returns only once
+    nothing is waiting; on a Mac (Tk 8.6) one pass of drawing a big window outlasts the 100 ms
+    timers, so something always was, and a change made in 3 s was waited for 312 s (a tester's
+    debug build, 2026-12-29: 93% of it inside Tk, 1.5 s for a turn with nothing
+    to do)."""
+    end = time.perf_counter() + most
+    while app.tk.dooneevent(_PUMP_FLAGS) and time.perf_counter() < end:
+        pass
+
+
 def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
          why: str = "") -> object:
     """``work()`` run off the Tk thread, so the window keeps painting while a big save is
@@ -186,7 +204,7 @@ def busy(app, text: str, work: Callable[[], object], *, hold: bool = True,
         worker.start()
         while worker.is_alive():
             try:
-                app.update()
+                pump(app)
             except tk.TclError:             # the window went away: wait for the write
                 break
             turns += 1
@@ -239,7 +257,7 @@ def _looking(app, text: str, work: Callable[[], object]) -> object:
         worker.start()
         while worker.is_alive():
             try:
-                app.update()
+                pump(app)
             except tk.TclError:             # the window went away: wait for the look
                 break
             worker.join(0.02)

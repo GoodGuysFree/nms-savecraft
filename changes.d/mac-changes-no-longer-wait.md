@@ -1,0 +1,2 @@
+- On a Mac, changes no longer wait for minutes.
+  - On a Mac a change made in a few seconds could keep the window waiting for minutes (up to five, with the hourglass), and Apply over a minute, on a big Inventories page: the window's wait now looks at its work again at least every 50 ms, however busy drawing keeps it.
