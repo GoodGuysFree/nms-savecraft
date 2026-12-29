@@ -2494,6 +2494,9 @@ class Sorter:
     def _told(self) -> None:
         for watcher in self.watchers:
             watcher()
+        follow = getattr(self.tree.winfo_toplevel(), "sorts_changed", None)
+        if follow is not None:          # the window's Clear sort buttons
+            follow()
 
     def clear(self) -> bool:
         """Sort by nothing: the rows go back where the page put them, the arrow goes. False
@@ -2565,3 +2568,28 @@ def later_banner(master, text: str) -> ttk.Label:
 class ToggleChip(ttk.Checkbutton):
     def __init__(self, master, text: str, var: tk.BooleanVar, command=None):
         super().__init__(master, text=text, variable=var, command=command)
+
+
+#: The pointer over something that can be clicked now; the window's own (the arrow) over one
+#: that cannot ("if the action is enabled the hand cursor, if not the arrow")
+HAND = "hand2"
+_CLICKABLE = ("TButton", "TCheckbutton", "TRadiobutton", "TMenubutton")
+
+
+def hand_over_actions(root: tk.Misc, inside) -> None:
+    """The hand over each button, check box and menu button that is on, the arrow over one
+    that is greyed, in the widgets ``inside(widget)`` says yes to. Looked at as the mouse comes
+    in and moves, so one greyed or put back on meanwhile shows it."""
+    def follow(event) -> None:
+        w = event.widget
+        try:
+            if isinstance(w, str) or not inside(w):
+                return
+            want = "" if w.instate(["disabled"]) else HAND
+            if str(w.cget("cursor")) != want:
+                w.configure(cursor=want)
+        except (tk.TclError, AttributeError):   # going, or not a ttk widget
+            pass
+    for cls in _CLICKABLE:
+        root.bind_class(cls, "<Enter>", follow, add="+")
+        root.bind_class(cls, "<Motion>", follow, add="+")

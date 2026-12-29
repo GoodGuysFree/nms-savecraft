@@ -333,6 +333,7 @@ class AssetsPage(ttk.Frame):
         self.import_btn.pack(side="right")
         clear_sort = ttk.Button(bar, text="Clear sort", command=self.app.clear_sort)
         clear_sort.pack(side="right", padx=(0, 8))
+        self.app.follow_sort(clear_sort, self)
         # in sight while "Show only" holds: what it filters for, in bold
         self.only_bar = ttk.Frame(bar)
         if self.app.read_only:

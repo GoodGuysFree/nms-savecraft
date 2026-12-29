@@ -361,6 +361,7 @@ class InventoriesPage(ttk.Frame):
         ttk.Label(top, text="Save:").pack(side="left", padx=(0, 6))
         clear_sort = ttk.Button(top, text="Clear sort", command=self.app.clear_sort)
         clear_sort.pack(side="right", padx=(6, 0))
+        self.app.follow_sort(clear_sort, self)
         self.box = ttk.Combobox(top, textvariable=self.save, state="readonly", width=28)
         self.box.pack(side="left", fill="x", expand=True)
         self.box.bind("<<ComboboxSelected>>", lambda e: self._on_save())

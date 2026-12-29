@@ -46,6 +46,11 @@ PARTIAL_WAIT_S = 60
 # no speed while the window is idle.
 SWITCH_S = 0.0005
 SEARCH_HINT = "Search actions (help), items, assets, ..."
+#: Pages where Savecraft's work holds the whole window behind a box with a moving bar, instead
+#: of the bar by the status bar's words ("loading or progress bars that block the app instead
+#: of the bar at the bottom left; start with assets and inventory")
+BLOCKING_PAGES = frozenset({"assets", "inventories"})
+OVERLAY_AFTER_S = 0.25          # work quicker than this shows no box (it would only flash)
 _GEOMETRY = re.compile(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)")
 
 
@@ -367,7 +372,13 @@ class App(tk.Tk):
         self.working_bar = ttk.Progressbar(status, mode="indeterminate", length=px(self, 90))
         self.status_label = ttk.Label(status, textvariable=self.status_text, style="Status.TLabel")
         self.status_label.pack(side="left")
-        self._shown_busy: str | None = None
+        self._shown_busy: tuple | None = None
+        self._work_box: ttk.Frame | None = None      # the box over a blocking page (_work_box_follow)
+        self._work_box_bar: ttk.Progressbar | None = None
+        self._work_box_since: float | None = None
+        self._grabber: tk.Frame | None = None       # takes every event while blocked (_grab_on)
+        self._sort_buttons: list[tuple[ttk.Button, tk.Misc]] = []    # follow_sort
+        widgets.hand_over_actions(self, self._on_blocking_page)
         self.side_jobs = 0              # work on a thread of its own the user waits on
         self.vault_jobs = 0             # of those, ones that write the vault: no change starts
         self.after(120, self._indicate_tick)
@@ -509,6 +520,7 @@ class App(tk.Tk):
         page.pack(fill="both", expand=True)
         self.current = key
         self._mark_nav()
+        self.indicate()                 # a blocking page blocks what is under way now
         if hasattr(page, "on_show"):
             page.on_show()
         self.clip_check_soon()
@@ -782,6 +794,7 @@ class App(tk.Tk):
         moves. Called as each starts and ends, and every moment besides."""
         if not hasattr(self, "working_bar"):    # the window is still being made
             return
+        blocking_page = getattr(self, "current", "") in BLOCKING_PAGES
         if getattr(self, "working", False):
             state = "write"
         elif ((getattr(self, "_loading", False) and not getattr(self, "_background", False))
@@ -790,16 +803,23 @@ class App(tk.Tk):
             state = "read"
         else:
             state = None
-        if state == self._shown_busy:
+        # on a blocking page a read holds the window too, behind the box
+        block = state == "write" or (state == "read" and blocking_page)
+        self._work_box_follow(state is not None and blocking_page)
+        if (state, block) == self._shown_busy:
             return
-        self._shown_busy = state
+        self._shown_busy = (state, block)
         try:
+            if block:
+                self._grab_on()
+            else:
+                self._grab_off()
             held = bool(int(self.tk.call("tk", "busy", "status", self._w)))
-            if state == "write" and not held:
+            if block and not held:
                 self.tk.call("tk", "busy", "hold", self._w, "-cursor", "watch")
                 self._holds_busy = True
                 self._keys_aside()
-            elif state != "write" and held and getattr(self, "_holds_busy", False):
+            elif not block and held and getattr(self, "_holds_busy", False):
                 self._keys_back()               # while the busy window has it still
                 self.tk.call("tk", "busy", "forget", self._w)     # its own, never a waiting one
                 self._holds_busy = False
@@ -807,14 +827,95 @@ class App(tk.Tk):
                 self.configure(cursor="starting" if state == "read" else "")
             except tk.TclError:                 # "starting" is Windows' own
                 self.configure(cursor="watch" if state == "read" else "")
-            if state and not self.working_bar.winfo_manager():
+            if state and not blocking_page and not self.working_bar.winfo_manager():
                 self.working_bar.pack(side="left", padx=(8, 6), before=self.status_label)
                 self.working_bar.start(15)
-            elif not state and self.working_bar.winfo_manager():
+            elif (not state or blocking_page) and self.working_bar.winfo_manager():
                 self.working_bar.stop()
                 self.working_bar.pack_forget()
         except tk.TclError:                     # the window is going
             pass
+
+    def _grab_on(self) -> None:
+        """Every click of Savecraft's windows to one small frame of no binding while the window
+        is held: Tk's busy window alone let a Mac tester (Tk 8.6) still pick other slots behind
+        the box. The keys are held as before (_keys_aside: the focus on the busy window). Not
+        when a dialog holds the grab already."""
+        g = self._grabber
+        if g is not None and str(self.grab_current() or "") == str(g):
+            return
+        if self.grab_current() is not None:     # a dialog's: it keeps it
+            return
+        if not self.winfo_viewable():           # nothing to click; and Tk, grabbing in a hidden
+            return                              # window, drops its clicks after the release
+        if g is None:
+            g = tk.Frame(self, width=1, height=1, takefocus=0, highlightthickness=0,
+                         borderwidth=0)
+            self.tk.call("bindtags", g._w, (g._w,))     # no class, window or "all" binding
+            self._grabber = g
+        g.place(x=0, y=0, width=1, height=1)
+        try:
+            g.update_idletasks()                # viewable, or the grab fails
+            g.grab_set()
+        except tk.TclError:                     # another grab came first
+            g.place_forget()
+
+    def _grab_off(self) -> None:
+        g = self._grabber
+        if g is None or not g.winfo_manager():
+            return
+        try:
+            if str(self.grab_current() or "") == str(g):
+                g.grab_release()
+            g.place_forget()
+        except tk.TclError:
+            pass
+
+    def _work_box_follow(self, on: bool) -> None:
+        """The box over a blocking page while Savecraft works: what it does, and a moving bar.
+        Shown once the work has gone on :data:`OVERLAY_AFTER_S`; above Tk's busy window, so
+        nothing under it takes a click."""
+        shown = self._work_box is not None and bool(self._work_box.winfo_manager())
+        if not on:
+            self._work_box_since = None
+            if shown:
+                self._work_box_bar.stop()
+                self._work_box.place_forget()
+            return
+        now = time.monotonic()
+        if self._work_box_since is None:
+            self._work_box_since = now
+        if shown or now - self._work_box_since < OVERLAY_AFTER_S:
+            return
+        if self._work_box is None:
+            box = ttk.Frame(self, style="Card.TFrame", padding=px(self, 18), cursor="watch",
+                            relief="solid", borderwidth=1)
+            ttk.Label(box, textvariable=self.status_text, style="Card.TLabel",
+                      font=self.f["h2"], wraplength=px(self, 380)).pack(anchor="w")
+            self._work_box_bar = ttk.Progressbar(box, mode="indeterminate", length=px(self, 380))
+            self._work_box_bar.pack(fill="x", pady=(px(self, 12), 0))
+            self._work_box = box
+        self._work_box.place(relx=0.5, rely=0.5, anchor="center")
+        self.tk.call("raise", self._work_box._w)     # over the busy window
+        self._work_box_bar.start(15)
+
+    def _on_blocking_page(self, w: tk.Misc) -> bool:
+        path = str(w)
+        return any(path.startswith(f"{self.pages[k]}.") for k in BLOCKING_PAGES
+                   if k in getattr(self, "pages", {}))
+
+    def follow_sort(self, button: ttk.Button, page: tk.Misc) -> None:
+        """``button`` (a page's Clear sort) on only while a list of ``page`` is sorted."""
+        self._sort_buttons.append((button, page))
+        self.sorts_changed()
+
+    def sorts_changed(self) -> None:
+        for button, page in self._sort_buttons:
+            try:
+                sorted_ = _sorted_in(page)
+                button.state(["!disabled"] if sorted_ else ["disabled"])
+            except tk.TclError:                 # the page is going
+                pass
 
     def _pages_reading(self) -> bool:
         """Whether a page reads something away from the window now (its ``reading()``: the
@@ -1771,3 +1872,15 @@ def main() -> None:
     dpi_aware()
     vault = test_vault()
     App(vault_root=vault, folders=test_saves(vault)).mainloop()
+
+
+def _sorted_in(page: tk.Misc) -> bool:
+    """Whether a list of ``page`` is sorted by one of its columns now."""
+    found = [page]
+    while found:
+        w = found.pop()
+        found.extend(w.winfo_children())
+        sorter = getattr(w, "sorter", None)
+        if isinstance(w, ttk.Treeview) and sorter is not None and sorter.col is not None:
+            return True
+    return False

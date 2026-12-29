@@ -1,0 +1,3 @@
+- Assets and Inventories: a box while Savecraft works.
+  - On the Assets and Inventories pages, a change being made, written or read again now shows a box in the middle of the window with what Savecraft is doing and a moving bar, and the window takes no click or key until it ends (on a Mac the clicks went through before), instead of the small bar at the bottom left.
+  - On those pages the pointer is a hand over a button or box that can be clicked now and the arrow over a greyed one, and Clear sort is greyed while nothing is sorted.
