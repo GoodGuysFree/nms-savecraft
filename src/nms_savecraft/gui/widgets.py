@@ -848,6 +848,17 @@ def with_command(widget: tk.Misc, *sequences: str) -> tuple[str, ...]:
                              if s.startswith("<Control-"))
 
 
+def grab_holder(widget: tk.Misc) -> str:
+    """The path of the window that holds the grab in ``widget``'s display, or "" when none
+    does. Read as text: ``grab_current()`` makes a widget of it, and fails (KeyError) when that
+    window is Tk's own with no widget behind it, as the open list of a drop-down box is on a
+    Mac (Tk 8.6 grabs with it): a 0.1.8 tester's window lost its busy-box tick that way."""
+    try:
+        return str(widget.tk.call("grab", "current", widget._w))
+    except tk.TclError:                 # the window is going
+        return ""
+
+
 def key_words(widget: tk.Misc, text: str) -> str:
     """``text`` with its keys as a Mac names them: Ctrl is ⌘ there. Ctrl+Space stays, as
     Command+Space is the Mac's own Spotlight."""

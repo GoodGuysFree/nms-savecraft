@@ -110,7 +110,10 @@ def _progress(app, over):
             bar.configure(maximum=total, value=done)
             label.configure(text=f"Backing up your saves: {done:,} of {total:,} files")
         win.after(100, tick)
-    held = win.grab_current()           # the welcome's hold, given back after
+    try:
+        held = win.grab_current()       # the welcome's hold, given back after
+    except KeyError:                    # Tk's own window (a drop-down's list): none to give
+        held = None
     try:
         win.grab_set()
     except tk.TclError:

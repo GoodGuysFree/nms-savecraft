@@ -14,7 +14,7 @@ from tkinter import ttk
 from . import messagebox
 from .finder import PAGE_NAMES, flashing
 from .welcome import lines_box
-from .widgets import centre_over, key_words, native_open, px
+from .widgets import centre_over, grab_holder, key_words, native_open, px
 
 log = logging.getLogger(__name__)
 
@@ -276,7 +276,7 @@ def _offer(app, key: str) -> None:
     try:
         if not due(app, key) or app.current != key or getattr(app, "starting", False):
             return
-        if app.grab_current() is not None or native_open() or not app.winfo_viewable() \
+        if grab_holder(app) or native_open() or not app.winfo_viewable() \
                 or getattr(app, "working", False) or getattr(app, "checking", False) \
                 or flashing(app):
             app.after(RETRY_MS, lambda: _offer(app, key))

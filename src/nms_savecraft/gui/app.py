@@ -874,10 +874,10 @@ class App(tk.Tk):
         when another grab holds already (a dialog's), nor in a window that does not show (Tk,
         grabbing in a hidden window, drops its clicks after the release)."""
         g = self._grabber
-        current = self.grab_current()
-        if g is not None and str(current or "") == str(g):
+        current = widgets.grab_holder(self)     # text: a drop-down's open list is Tk's own
+        if g is not None and current == str(g):
             return
-        if current is not None or not self.winfo_viewable():
+        if current or not self.winfo_viewable():
             return
         if g is None:
             g = tk.Frame(self, width=1, height=1, takefocus=0, highlightthickness=0,
@@ -896,7 +896,7 @@ class App(tk.Tk):
         if g is None:
             return
         try:
-            if str(self.grab_current() or "") == str(g):
+            if widgets.grab_holder(self) == str(g):
                 g.grab_release()
             if g.winfo_manager():
                 g.place_forget()
@@ -976,11 +976,15 @@ class App(tk.Tk):
         return False
 
     def _indicate_tick(self) -> None:
-        self.indicate()
+        """:meth:`indicate` every moment: due again whatever one turn of it raised, or the grab
+        would no longer be put right for the rest of the session."""
         try:
-            self.after(120, self._indicate_tick)
-        except tk.TclError:
-            pass
+            self.indicate()
+        finally:
+            try:
+                self.after(120, self._indicate_tick)
+            except tk.TclError:
+                pass
 
     def set_status(self, text: str = "") -> None:
         if text:

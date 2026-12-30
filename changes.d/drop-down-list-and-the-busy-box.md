@@ -1,0 +1,2 @@
+- An open drop-down list no longer breaks the busy box.
+  - On a Mac, opening a drop-down list, such as the Save list at the top of Inventories, raised an error in the background that stopped Savecraft from checking, every moment after that, that the window is let go once its work ends. The window now reads which window holds the mouse as text, and its check goes on even after one turn of it fails.
