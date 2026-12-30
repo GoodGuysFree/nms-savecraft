@@ -55,9 +55,16 @@ def test_work_while_a_drop_down_s_list_holds_the_grab_raises_nothing(app, monkey
     assert widgets.grab_holder(app) == ""
 
 
+def _turns(app, seconds: float) -> None:  # noqa: F811
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.update()
+        time.sleep(0.01)
+
+
 def test_the_window_s_tick_goes_on_after_one_turn_of_it_fails(app, monkeypatch):  # noqa: F811
     """One failed turn stopped the tick for good: a grab left by any path was then never let
-    go within a tick."""
+    go within a tick. The same failure again is reported once, not every 120 ms."""
     errors = _errors(app, monkeypatch)
     turns: list = []
 
@@ -65,8 +72,22 @@ def test_the_window_s_tick_goes_on_after_one_turn_of_it_fails(app, monkeypatch):
         turns.append(1)
         raise RuntimeError("a turn that fails")
     monkeypatch.setattr(app, "indicate", fails)
-    end = time.monotonic() + 0.8
-    while time.monotonic() < end:
-        app.update()
-        time.sleep(0.01)
-    assert len(turns) >= 4 and len(errors) == len(turns)
+    _turns(app, 1.5)                        # about 12 turns; a loaded machine fewer
+    assert len(turns) >= 4
+    assert len(errors) == 1 and str(errors[0]) == "a turn that fails"
+
+
+def test_a_failure_after_a_good_turn_is_reported_again(app, monkeypatch):  # noqa: F811
+    errors = _errors(app, monkeypatch)
+    state = {"fail": True}
+
+    def turn():
+        if state["fail"]:
+            raise RuntimeError("a turn that fails")
+    monkeypatch.setattr(app, "indicate", turn)
+    _turns(app, 0.6)
+    state["fail"] = False
+    _turns(app, 0.6)
+    state["fail"] = True
+    _turns(app, 0.6)
+    assert len(errors) == 2

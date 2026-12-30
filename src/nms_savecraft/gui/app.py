@@ -977,14 +977,21 @@ class App(tk.Tk):
 
     def _indicate_tick(self) -> None:
         """:meth:`indicate` every moment: due again whatever one turn of it raised, or the grab
-        would no longer be put right for the rest of the session."""
+        would no longer be put right for the rest of the session. A failure is reported once:
+        the same one again, every 120 ms, would fill errors.log; once a turn goes well, a
+        failure is new again."""
         try:
             self.indicate()
-        finally:
-            try:
-                self.after(120, self._indicate_tick)
-            except tk.TclError:
-                pass
+            self._tick_failed = ""
+        except Exception as exc:        # noqa: BLE001 - every failure, as Tk's own report
+            said = f"{type(exc).__name__}: {exc}"
+            if said != getattr(self, "_tick_failed", ""):
+                self._tick_failed = said
+                self.report_callback_exception(type(exc), exc, exc.__traceback__)
+        try:
+            self.after(120, self._indicate_tick)
+        except tk.TclError:
+            pass
 
     def set_status(self, text: str = "") -> None:
         if text:
