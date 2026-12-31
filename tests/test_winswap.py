@@ -123,6 +123,9 @@ def test_no_backup_of_the_program_stops_before_anything_is_touched(tmp_path):
 
 def test_a_version_that_brings_its_own_swap_is_put_in_place_by_its_launcher(tmp_path):
     kit = _kit(tmp_path / "unpacked", "new")
+    launcher = kit / updates.LAUNCHER               # NMSSavecraft.exe on Windows (in _TOP),
+    if not launcher.exists():                       # NMSSavecraft on a Mac or Linux
+        launcher.write_text("new launcher", encoding="utf-8")
     assert not updates.swaps_itself(kit)            # a kit without winswap.py: the batch
     (kit / "_runtime" / "app" / "nms_savecraft" / "winswap.py").write_text("", encoding="utf-8")
     assert updates.swaps_itself(kit)
