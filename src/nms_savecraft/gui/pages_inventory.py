@@ -2028,6 +2028,14 @@ class InventoriesPage(ttk.Frame):
             boost = [c for c in picks if tuple(c) in open_]
             menu.add_command(label=several("Supercharge this slot", len(boost)),
                              command=lambda: self._supercharge(boost, place))
+        lit = set() if old else ie.charged_cells(self.container, data)
+        if (x, y) in lit:
+            if menu.index("end") is not None:
+                menu.add_separator()
+            off = [tuple(c) for c in picks if tuple(c) in lit]
+            menu.add_command(label=several("Unsupercharge this slot", len(off)),
+                             command=lambda: self._edit(
+                                 lambda r: ie.unsupercharge_slots(r, where, off, data), place))
         charged = not old and ie.supercharge_all_refused(self.container, data) != \
             ie.NOT_CHARGEABLE
         if charged:

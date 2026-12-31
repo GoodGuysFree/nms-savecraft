@@ -47,8 +47,27 @@ def action_words(title: str) -> str:
     return str(title or "").strip().rstrip("?.").strip() or WORDS[OK]
 
 
+#: The button that opens a How-To video from a box (``watch=<link>``).
+WATCH_HOW = "Watch how"
+
+
 def showinfo(title: str, message: str = "", **options) -> str:
-    return _box(title, message, INFO, (OK,), options)
+    """``watch``: a How-To video's link; the box gets Watch how beside OK, which opens it in
+    the web browser (GGF 2026-12-31). OK is the answer either way."""
+    link = options.pop("watch", None)
+    if not link:
+        return _box(title, message, INFO, (OK,), options)
+    return watch_box(title, message, link, options)
+
+
+def watch_box(title: str, message: str, link: str, options: dict) -> str:
+    """An information box with Watch how beside OK: Watch how opens ``link`` in the web
+    browser. OK is the answer either way."""
+    if _box(title, message, INFO, (OK, YES), options,
+            labels={OK: WORDS[OK], YES: WATCH_HOW}) == YES:
+        from .pages_howto import open_link
+        open_link(link)
+    return OK
 
 
 def showwarning(title: str, message: str = "", **options) -> str:

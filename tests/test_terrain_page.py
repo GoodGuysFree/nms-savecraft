@@ -233,3 +233,28 @@ def test_the_pending_line_names_the_save_and_the_note_goes_once_the_change_does(
     page.read()                                     # (the test's window is never mapped)
     assert page.effect.cget("text").startswith("Tick changes")
     page.on_zoom()                                  # refits without error
+
+
+def test_by_planet_shows_each_planet_s_share_and_names_a_heavy_one(window):
+    """GGF 2026-12-29 (an idea from a contributor's terrain tool): each planet's share of the save's
+    terrain edits, and a line naming a planet with a quarter or more of them."""
+    app, _asked, _live = window
+    page = app.show("terrain")
+    app.update()
+    shares = [page.planets.item(i, "values")[6] for i in page.planets.get_children()]
+    assert all(s.endswith("%") for s in shares)
+    assert sum(int(s[:-1]) for s in shares) in (99, 100, 101)
+    note = page.heavy_note.cget("text")
+    assert "of the terrain edits listed here" in note   # 2 planets: one has a quarter or more
+
+
+def test_heavy_planets_need_a_quarter_of_the_edits():
+    from types import SimpleNamespace as P
+    planets = [P(address=1, edits=30), P(address=2, edits=24), P(address=3, edits=46)]
+    assert [p.address for p in pt.heavy_planets(planets, 100)] == [3, 1]
+    assert pt.heavy_planets(planets, 0) == []
+
+
+def test_one_planet_alone_is_not_named():
+    from types import SimpleNamespace as P
+    assert pt.heavy_planets([P(address=1, edits=30)], 30) == []

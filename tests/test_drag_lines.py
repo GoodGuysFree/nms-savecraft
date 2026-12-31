@@ -44,13 +44,15 @@ def _drags(container, split) -> None:
     split.sashpos(0, before + 40)
     split.update()
     after = split.sashpos(0)
-    if after == before:                 # a pane at its least size: the other way, with room
-        split.sashpos(0, before - 40)
-        split.update()
-        after = split.sashpos(0)
-        assert before - 40 <= after < before, (before, after)
-    else:
-        assert before < after <= before + 40, (before, after)
+    if after > before:                  # it went the way asked, as far as there was room
+        assert after <= before + 40, (before, after)
+        return
+    # held back (a Mac's wider fonts keep a pane at its least size: 827 asked 867, landed 823,
+    # a tester's report): the other way from where it stood, which has room
+    split.sashpos(0, before - 40)
+    split.update()
+    back = split.sashpos(0)
+    assert back < before and back >= before - 40 - abs(before - after), (before, after, back)
 
 
 def test_history_s_what_changed_and_items_have_a_drag_line(app):

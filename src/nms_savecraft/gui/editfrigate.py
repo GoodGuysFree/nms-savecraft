@@ -206,6 +206,8 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     def chosen_traits() -> list:
         if first is None:
             return []
+        if traits_why or not by_name:   # not chosen here (no game data): its own, as they are
+            return list(have)
         return [first, *(by_name[b.get()] for b in trait_boxes if b.get() in by_name)]
 
     def race_chosen() -> str:
@@ -241,6 +243,7 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
                     pass                # a box that holds no number keeps it
         state["traits"] = new
         show_class()
+        refresh()
 
     def checked() -> bool:
         """Each stat said in words when it is no whole number, or the game uses less of it."""
@@ -256,7 +259,27 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
                 continue
             warn.configure(text="the game uses less of it: asked about first"
                            if value != first_value and frigates.outside(stat, value, r) else "")
+        refresh()
         return fine
+
+    def refresh(*_a) -> None:
+        """Change greyed while nothing differs from the frigate as it is (GGF 2026-12-29:
+        greyed when it cannot do anything); a stat typed that is no number keeps it on, to
+        say why."""
+        ok_ = parts.get("change")
+        if ok_ is None:
+            return
+        try:
+            w = frigates.Wanted(name_var.get().strip(), tuple(t.id for t in chosen_traits()),
+                                tuple(_number(stat_vars[s][0].get()) for s in frigates.STATS),
+                                race_chosen(), bool(repair.get()) and not repair_why)
+            new = frigates.changed(f, w)
+        except ValueError:
+            new = True
+        try:
+            ok_.state(["!disabled"] if new else ["disabled"])
+        except tk.TclError:
+            pass
 
     picked: dict = {}
 
@@ -284,6 +307,9 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     for box in trait_boxes:
         box.bind("<<ComboboxSelected>>", traits_changed)
     race_box.bind("<<ComboboxSelected>>", show_race)
+    race_box.bind("<<ComboboxSelected>>", refresh, add="+")
+    name_var.trace_add("write", refresh)
+    repair.trace_add("write", refresh)
     ok = ttk.Button(buttons, text="Change", style="Accent.TButton", command=change)
     ok.pack(side="right")
     cancel = ttk.Button(buttons, text="Cancel", command=win.destroy)
@@ -293,7 +319,7 @@ def dialog(app, f: frigates.Frigate, name: str, data) -> frigates.Wanted | None:
     show_class()
     checked()
     closes_on_escape(win)
-    enter_answers(win, parts["change"])   # Enter: Change, as a box's default
+    enter_answers(win, parts["change"], parts["cancel"].invoke)   # Enter: Change, or close
     fit_body(win)
     centre_over(win, app)
     win.grab_set()

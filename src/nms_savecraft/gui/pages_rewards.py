@@ -839,7 +839,8 @@ class RewardsPage(ttk.Frame):
             # the save's part could not wait beside the other platform's changes: none of
             # it is held, not the account's part alone
             actions.messagebox.showinfo("One platform at a time", actions.MIXED_PLATFORMS,
-                                        parent=self.app)
+                                        parent=self.app,
+                                        watch=actions.howto.message_link("one platform"))
             return None
         made = actions.unlock_rewards(self.app, place, account) if account else None
         if play:                            # in this save

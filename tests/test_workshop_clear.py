@@ -193,12 +193,13 @@ def test_no_draft_or_two_say_why():
         shipslots.clear_draft(fleet(scratch))
 
 
-def test_the_problems_page_keeps_it_a_warning_and_names_clear_draft():
+def test_the_problems_page_suggests_clear_draft():
+    """GGF 2026-12-31: a draft is a suggestion, with Clear draft as Fix it (was a warning)."""
     root = fleet(draft(*NEW))
-    (warned,) = [p for p in problems.corvettes(problems.Look(root)) if "draft" in p.words]
-    assert warned.warning and not warned.fix
-    assert warned.where == ("shipslots", None, None)
-    assert "Clear draft..." in warned.words and "Corvette Workshop Cache" in warned.words
+    (offered,) = problems.corvette_drafts(problems.Look(root))
+    assert offered.suggestion and not offered.warning and offered.fix
+    assert offered.where == ("shipslots", None, None)
+    assert "Clear draft" in offered.fix and "Corvette Workshop Cache" in offered.fix
 
 
 # --- the Ship slots page -------------------------------------------------------------------

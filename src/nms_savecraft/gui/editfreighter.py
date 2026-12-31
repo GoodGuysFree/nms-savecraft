@@ -195,7 +195,24 @@ def dialog(app, fr: freightereditor.Freighter, shown: str, data, draw=None
             else:
                 text = ""
             warn.configure(text=text)
+        refresh()
         return fine
+
+    def refresh() -> None:
+        """Change greyed while nothing differs from the freighter as it is (GGF 2026-12-29:
+        greyed when it cannot do anything); a stat typed that is not a number keeps it on, to
+        say why."""
+        ok_ = parts.get("change")
+        if ok_ is None:
+            return
+        try:
+            new = freightereditor.changed(fr, wanted_now())
+        except ValueError:
+            new = True
+        try:
+            ok_.state(["!disabled"] if new else ["disabled"])
+        except tk.TclError:
+            pass
 
     def show_class(_e=None) -> None:
         """The stats as the class chosen makes them, and what else it changes."""
@@ -281,11 +298,12 @@ def dialog(app, fr: freightereditor.Freighter, shown: str, data, draw=None
     cancel.pack(side="right", padx=6)
     parts["change"], parts["cancel"] = ok, cancel
     win.protocol("WM_DELETE_WINDOW", close)
+    name_var.trace_add("write", lambda *_a: refresh())
     fill_stats(fr)
     class_box.bind("<<ComboboxSelected>>", show_class)
     show_class()
     closes_on_escape(win)
-    enter_answers(win, parts["change"])   # Enter: Change, as a box's default
+    enter_answers(win, parts["change"], parts["cancel"].invoke)   # Enter: Change, or close
     centre_over(win, app)
     win.grab_set()
     win.wait_window()

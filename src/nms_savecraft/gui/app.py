@@ -26,7 +26,7 @@ from nms_save_vault.core import api
 from .. import (__version__, clipboard, config, held, present, share, storage, updates, whatsnew,
                 writer)
 from . import messagebox
-from . import loader, theme, timing, widgets
+from . import loader, maingc, theme, timing, widgets
 from .waiting import Quiet, SaveGate, wait_cursor, waits
 from .widgets import px, selectable_labels
 
@@ -187,6 +187,7 @@ class App(tk.Tk):
                  vault_root: Path | None = None, cache_dir: Path | None = None,
                  history: bool = True, watch: bool = True) -> None:
         super().__init__()
+        maingc.start(self)          # garbage collected on this thread only (Tcl)
         sys.setswitchinterval(SWITCH_S)
         api.set_app("nms-savecraft", __version__)
         # the window's page, size and place are kept for the next start only when the
@@ -357,6 +358,11 @@ class App(tk.Tk):
                    foreground="muted").pack(side="left")
         self.search = ttk.Entry(top, width=54)
         self.search.pack(side="right")
+        # the How-To videos of the page shown (GGF 2026-12-31): left of the search box, on
+        # every page that has some (packed in show())
+        self.howto_btn = ttk.Button(top, text="How To...", command=self.open_howto)
+        from .itemactions import tip as _tip
+        _tip(self.howto_btn, "Videos that show what this page does", mark=False)
         # on every page, off until a change waits
         self.apply_top = ttk.Button(top, text="Apply All Changes", style="Accent.TButton",
                                     command=self._apply_all)
@@ -413,6 +419,14 @@ class App(tk.Tk):
                                 text="Read-only mode: No Man's Sky is running (or Savecraft cannot "
                                      "tell). Savecraft only shows your saves until you close the "
                                      "game.")          # "read-only mode" named
+        # how Savecraft works with the game closed, a How-To video (GGF 2026-12-31)
+        from .. import howto
+        link = howto.message_link("read only")
+        if link:
+            from .pages_howto import open_link
+            self.banner_watch = ttk.Button(self.banner, text="Watch how",
+                                           command=lambda: open_link(link))
+            self.banner_watch.place(relx=1.0, rely=0.5, anchor="e", x=-6)
         from . import updating
         updating.build_bar(self)            # a newer version is out: shown when there is one
         body = ttk.Frame(self)
@@ -429,6 +443,7 @@ class App(tk.Tk):
         from .pages_changelog import ChangelogPage
         from .pages_companions import CompanionsPage
         from .pages_credits import CreditsPage
+        from .pages_howto import HowToPage
         from .pages_inventory import InventoriesPage
         from .pages_items import ItemsPage
         from .pages_multitools import MultitoolsPage
@@ -456,6 +471,7 @@ class App(tk.Tk):
                           ("problems", "Problems", ProblemsPage),
                           ("changes", "Changes", ChangesPage),
                           ("settings", "Settings", SettingsPage),
+                          ("howto", "How To", HowToPage),
                           ("credits", "Credits", CreditsPage),
                           ("changelog", "Changelog", ChangelogPage)]
         self.nav_buttons: dict[str, tk.Label] = {}
@@ -490,7 +506,7 @@ class App(tk.Tk):
 
     UNKNOWN = object()                  # whether the game runs, before it was first asked
     #: The pages listed at the bottom of the side bar.
-    NAV_BOTTOM = ("settings", "credits", "changelog")
+    NAV_BOTTOM = ("settings", "howto", "credits", "changelog")
 
     def _fit_nav(self) -> None:
         """The side bar as wide as its longest page name, at the text size now ("The
@@ -529,12 +545,45 @@ class App(tk.Tk):
         page.pack(fill="both", expand=True)
         self.current = key
         self._mark_nav()
+        self._howto_button(key)
         if hasattr(page, "on_show"):
             page.on_show()
         self.clip_check_soon()
         # how to use it, the first time
         from . import pagehelp
         pagehelp.after_show(self, key)
+        return page
+
+    def page_label(self, key: str) -> str:
+        """Page ``key``'s name in the page list."""
+        return next((label for k, label, _c in self.page_defs if k == key), key)
+
+    def _howto_button(self, key: str) -> None:
+        """How To... shown on a page some How-To video is about, never on How To itself."""
+        from .. import howto
+        btn = getattr(self, "howto_btn", None)
+        if btn is None:
+            return
+        wanted = key != "howto" and bool(howto.videos().on_page(self.page_label(key)))
+        try:
+            if wanted and not btn.winfo_manager():
+                btn.pack(side="right", padx=(0, 14), before=self.apply_top)
+            elif not wanted and btn.winfo_manager():
+                btn.pack_forget()
+        except tk.TclError:
+            pass
+
+    def open_howto(self, video: str = "", words: str = "") -> object:
+        """The How To page: with Page set to the page shown (its How To...), or with question
+        ``video`` selected and ``words`` in its Search box (the search box at the top)."""
+        if self.writing_now():
+            return None
+        source = self.current
+        page = self.show("howto")
+        if video:
+            page.reveal(video, words)
+        else:
+            page.for_page(self.page_label(source))
         return page
 
     @property
@@ -766,7 +815,9 @@ class App(tk.Tk):
         (its bindtags end with "." and "all"): a key, the mouse wheel or a mouse's back button
         ran a handler in the middle of the change, and a box it opened there kept the change
         from ending until it was closed. So the busy window carries no binding, and the
-        keyboard goes to it, back to where it was when the change ends."""
+        keyboard goes to a small frame of no binding in the window (the same on every system:
+        Tk on a Mac never maps its busy window, so the keyboard could not go there, a tester's
+        K1), back to where it was when the change ends."""
         busy = self._busy_window()
         self._focus_before = ""
         try:
@@ -776,19 +827,36 @@ class App(tk.Tk):
             now = str(self.tk.call("focus")) or str(self.tk.call("focus", "-lastfor", self._w))
             if now and str(self.tk.call("winfo", "toplevel", now)) == self._w:
                 self._focus_before = now        # only the main window's own: a question keeps it
-                self.tk.call("focus", busy)
+                sink = self._key_sink()
+                sink.place(x=0, y=0, width=1, height=1)
+                sink.update_idletasks()         # mapped, or the keyboard does not go to it
+                self.tk.call("focus", sink._w)
         except tk.TclError:
             pass
 
+    def _key_sink(self) -> tk.Frame:
+        """The frame the keyboard goes to while a change is written: no class, window or "all"
+        binding, so no key runs anything."""
+        sink = getattr(self, "_keysink", None)
+        if sink is None or not int(self.tk.call("winfo", "exists", sink._w)):
+            sink = tk.Frame(self, width=1, height=1, takefocus=0, highlightthickness=0,
+                            borderwidth=0)
+            self.tk.call("bindtags", sink._w, (sink._w,))
+            self._keysink = sink
+        return sink
+
     def _keys_back(self) -> None:
         before, self._focus_before = getattr(self, "_focus_before", ""), ""
-        busy = self._busy_window()
+        sink = getattr(self, "_keysink", None)
+        held = {self._busy_window(), sink._w if sink is not None else ""} - {""}
         try:
             now = str(self.tk.call("focus"))
             ours = not now or str(self.tk.call("winfo", "toplevel", now)) == self._w
-            if before and ours and busy in (now, str(self.tk.call("focus", "-lastfor", self._w))) \
+            if before and ours and held & {now, str(self.tk.call("focus", "-lastfor", self._w))} \
                     and int(self.tk.call("winfo", "exists", before)):
                 self.tk.call("focus", before)   # never taken from another window of Savecraft
+            if sink is not None and sink.winfo_manager():
+                sink.place_forget()
         except tk.TclError:
             pass
 
@@ -874,10 +942,10 @@ class App(tk.Tk):
         when another grab holds already (a dialog's), nor in a window that does not show (Tk,
         grabbing in a hidden window, drops its clicks after the release)."""
         g = self._grabber
-        current = self.grab_current()
-        if g is not None and str(current or "") == str(g):
+        current = widgets.grab_holder(self)     # text: a drop-down's open list is Tk's own
+        if g is not None and current == str(g):
             return
-        if current is not None or not self.winfo_viewable():
+        if current or not self.winfo_viewable():
             return
         if g is None:
             g = tk.Frame(self, width=1, height=1, takefocus=0, highlightthickness=0,
@@ -891,12 +959,16 @@ class App(tk.Tk):
         except tk.TclError:                     # another grab came first
             g.place_forget()
 
+    def _grab_path(self) -> str:
+        """The path of the window holding Tk's grab, "" when none (widgets.grab_holder)."""
+        return widgets.grab_holder(self)
+
     def _grab_off(self) -> None:
         g = self._grabber
         if g is None:
             return
         try:
-            if str(self.grab_current() or "") == str(g):
+            if widgets.grab_holder(self) == str(g):
                 g.grab_release()
             if g.winfo_manager():
                 g.place_forget()
@@ -976,7 +1048,18 @@ class App(tk.Tk):
         return False
 
     def _indicate_tick(self) -> None:
-        self.indicate()
+        """:meth:`indicate` every moment: due again whatever one turn of it raised, or the grab
+        would no longer be put right for the rest of the session. A failure is reported once:
+        the same one again, every 120 ms, would fill errors.log; once a turn goes well, a
+        failure is new again."""
+        try:
+            self.indicate()
+            self._tick_failed = ""
+        except Exception as exc:        # noqa: BLE001 - every failure, as Tk's own report
+            said = f"{type(exc).__name__}: {exc}"
+            if said != getattr(self, "_tick_failed", ""):
+                self._tick_failed = said
+                self.report_callback_exception(type(exc), exc, exc.__traceback__)
         try:
             self.after(120, self._indicate_tick)
         except tk.TclError:

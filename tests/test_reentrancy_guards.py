@@ -44,7 +44,11 @@ def test_while_a_change_is_made_no_key_or_bind_all_reaches_the_window(app):  # n
         try:
             busy = app._busy_window()
             assert app.tk.splitlist(app.tk.call("bindtags", busy)) == (busy, "Busy")
-            assert _focus(app) == busy
+            # the keys go to a frame of no binding, on every system (Tk on a Mac never maps its
+            # busy window, so the keyboard could not go there: a tester's K1)
+            sink = app._keysink._w
+            assert _focus(app) == sink
+            assert app.tk.splitlist(app.tk.call("bindtags", sink)) == (sink,)
         finally:
             _writing(app, False)
         assert _focus(app) == before

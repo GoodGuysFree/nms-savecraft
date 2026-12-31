@@ -118,3 +118,18 @@ def test_a_second_traits_change_before_apply_finds_the_pilot(window, monkeypatch
         assert pump(window, lambda: not getattr(window, "stale", False))
         pilottraits.set_pilot_traits(window, copy)
     assert said == [] and len(window.held.changes) == 2
+
+
+def test_change_is_greyed_until_the_seed_or_class_differs(window):  # noqa: F811
+    """GGF 2026-12-29: greyed when it cannot do anything."""
+    seen = {}
+
+    def act(win, found):
+        buttons = {b.cget("text"): b for b in found["TButton"]}
+        seen["start"] = buttons["Change"].instate(["disabled"])
+        buttons["Reroll"].invoke()
+        seen["rerolled"] = buttons["Change"].instate(["disabled"])
+        buttons["Cancel"].invoke()
+    _drive(window, act)
+    assert pilottraits.dialog(window, pilots.Pilot(0, True, 0x12, 0), "Vex", None) is None
+    assert seen == {"start": True, "rerolled": False}

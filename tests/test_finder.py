@@ -297,3 +297,33 @@ def test_back_up_my_saves_is_in_settings_too(app, monkeypatch):
     app.show("settings", record=False)
     finder.locate(app, spot).invoke()
     assert made == [app]
+
+
+def test_task_phrases_find_what_to_use():
+    """GGF 2026-12-29: what users type as a task finds the control ("add units" found
+    nothing while "units" found Currencies...)."""
+    from nms_savecraft.gui import finder
+
+    def first(q):
+        return [s.name for s in finder.matches(q)]
+    for q in ("add units", "add nanites", "get more units", "give me more nanites"):
+        assert "Currencies..." in first(q), q
+    assert "Currencies..." in first("add quicksilver")
+    assert "Open all slots" in first("open slots ship")
+    assert first("upgrade multi-tool")
+    assert first("xyzzy") == []
+    assert first("units")[0] == "Currencies..."          # the plain word as before
+
+
+def test_a_filler_never_hides_a_name_and_a_stray_word_finds_nothing():
+    """Review 2026-12-30: "max" or "edit" are names, never dropped; a word nothing has keeps
+    the query from matching (no half matches); the new spots are found."""
+    from nms_savecraft.gui import finder
+
+    def first(q):
+        return [s.name for s in finder.matches(q)]
+    assert first("xyzzy ship") == []
+    assert "Paste a seed" not in first("max out ship")
+    assert first("part list")[0] == "Copy part list"
+    assert first("protect my bases")[0] == "Protect my bases"
+    assert "Protect my bases" in first("permissions")

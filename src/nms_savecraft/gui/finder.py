@@ -35,6 +35,8 @@ class Spot:
                                 # Currencies... opens")
     act: str = ""               # a method of its page called first: it shows what the spot
                                 # is about (the general inventory)
+    video: str = ""             # a How-To video's question (its id): the How To page opens
+                                # with it selected (GGF 2026-12-31)
 
     @property
     def where(self) -> str:
@@ -49,7 +51,7 @@ PAGE_NAMES = {"assets": "Assets", "items": "Find items", "inventories": "Invento
               "rewards": "Unlocks", "terrain": "Terrain", "optimize": "Optimize",
               "saves": "Saves", "history": "History",
               "problems": "Problems", "changes": "Changes", "settings": "Settings", "credits": "Credits",
-              "changelog": "Changelog", "": "The window"}
+              "changelog": "Changelog", "howto": "How To", "": "The window"}
 
 S = Spot
 #: Every control published, page by page.
@@ -224,7 +226,8 @@ SPOTS: tuple[Spot, ...] = (
     S("Fill all", "fill every stack to its limit", "inventories", ("max", "full", "fill")),
     S("Sort...", "sort the stacks of the inventory", "inventories", ("order", "arrange")),
     S("Open all slots", "open every slot the inventory picked can have", "inventories",
-      ("slots", "unlock slots", "expand", "bigger"), "@open_btn"),
+      ("slots", "unlock slots", "expand", "bigger", "ship", "multi-tool", "exosuit",
+       "freighter", "exocraft", "inventory"), "@open_btn"),
     S("Split", "split a stack in two", "inventories", ("divide", "split stack")),
     S("Rename container...", "give a storage container a name", "inventories",
       ("container", "chest", "storage name"), "@containers", "a storage container"),
@@ -237,6 +240,9 @@ SPOTS: tuple[Spot, ...] = (
       "a stack"),
     S("Supercharge this slot", "make a slot supercharged", "inventories",
       ("supercharged", "boost"), "@canvas", "a slot"),
+    S("Unsupercharge this slot", "take the supercharge off a slot", "inventories",
+      ("supercharged", "unsupercharge", "remove supercharge", "un-supercharge"), "@canvas",
+      "a supercharged slot"),
     S("Supercharge all slots", "make every open slot of a technology inventory supercharged",
       "inventories", ("supercharged", "supercharge", "boost", "all slots", "technology"),
       "@charge_btn"),
@@ -331,6 +337,12 @@ SPOTS: tuple[Spot, ...] = (
       ("unarchive", "archive")),
     S("Delete ship...", "remove a ship from its slot", "shipslots",
       ("delete", "remove ship", "scrap"), "@grid_view", "a ship"),
+    S("Remove foreign parts...", "take space-station parts out of a corvette", "shipslots",
+      ("griefing", "griefer", "sphere", "station parts", "foreign", "stuck parts"),
+      "@grid_view", "a corvette"),
+    S("Copy part list", "copy the parts a corvette's design holds, by name and count",
+      "shipslots", ("part list", "parts list", "parts", "which parts", "bill of materials"),
+      "@grid_view", "a corvette"),
     S("Move to slot...", "move a ship to another slot", "shipslots",
       ("move", "reorder", "slot"), "@grid_view", "a ship"),
     S("Put it back", "give a corvette's design back to it", "shipslots",
@@ -373,6 +385,10 @@ SPOTS: tuple[Spot, ...] = (
       ("clear filters", "reset filters", "show all problems"), "@clear_filter_btn"),
     S("Fix it", "put the problem selected right; it waits for Apply All Changes", "problems",
       ("fix", "repair", "problem", "broken", "glitch"), "@first_fix"),
+    S("Protect my bases", "set who may add or delete base parts in multiplayer to No one",
+      "problems",
+      ("permissions", "multiplayer", "griefing", "who can build", "protect bases",
+       "base permissions"), "@first_fix"),
     S("Go there", "show the problem selected on the page that shows it", "problems",
       ("show problem", "where is the problem"), "@first_go"),
     S("Filter by save", "list the problems of one save only", "problems",
@@ -381,8 +397,16 @@ SPOTS: tuple[Spot, ...] = (
       ("filter", "type", "kind", "ship", "egg", "multi-tool"), "@asset_box"),
     S("Filter by game", "list the main game's problems, or the expedition's", "problems",
       ("filter", "expedition", "main game"), "@game_box"),
-    S("Show problems or warnings", "list problems only, warnings only, or both", "problems",
-      ("filter", "warnings", "problems only"), "@show_box"),
+    S("Show problems, suggestions or warnings", "list problems, suggestions or warnings",
+      "problems", ("filter", "warnings", "problems only", "suggestions"), "@show_box"),
+    S("How To", "short videos that show how to do each thing in Savecraft", "howto",
+      ("videos", "video", "tutorial", "help", "how to", "guide"), "#nav"),
+    S("Watch", "open the video at the question selected, in your web browser", "howto",
+      ("watch", "play", "youtube"), "@watch_btn"),
+    S("How To...", "the videos about the page shown", "",
+      ("videos", "how to", "help"), "^howto_btn"),
+    S("Allow PVP with", "a save open to PvP with anyone is suggested, with Fix it to set No one",
+      "problems", ("pvp", "player versus player", "damage", "multiplayer"), "@first_fix"),
     # Unlocks
     S("Unlock selected", "unlock the rewards picked", "rewards",
       ("unlock", "reward", "twitch", "expedition rewards")),
@@ -443,14 +467,24 @@ def _spot_tokens(spot: Spot) -> tuple:
     return _tokens(spot.name), [_tokens(w) for w in spot.words], _tokens(spot.what)
 
 
-def matches(query: str, spots: tuple[Spot, ...] = SPOTS, most: int = 8) -> list[Spot]:
-    """The spots ``query``'s words match, best first: every word must start a word of its
-    name, its other words or its line (a whole phrase of its other words counts too); words
-    of a question ("how do I") are left out."""
-    words = _tokens(query)
-    words = [w for w in words if w not in STOP] or words
-    if not words:
-        return []
+#: Words of a task that say what to do, not where ("add units", "get more nanites"): left out
+#: when the whole query matches nothing with them (GGF 2026-12-29: task phrases must find).
+FILLER = frozenset("add get more give gain increase buy put need much lots some any "
+                   "raise".split())
+
+
+def _word_score(w: str, name: list, flat_other: list, line: list) -> int:
+    if any(t.startswith(w) for t in name):
+        return 3
+    if any(t.startswith(w) for t in flat_other):
+        return 2
+    if any(t.startswith(w) for t in line):
+        return 1
+    return 0
+
+
+def _strict(words: list[str], spots: tuple[Spot, ...]) -> list[tuple]:
+    """Spots matching every word, as (-score, n, spot)."""
     phrase = " ".join(words)
     found = []
     for n, spot in enumerate(spots):
@@ -458,20 +492,53 @@ def matches(query: str, spots: tuple[Spot, ...] = SPOTS, most: int = 8) -> list[
         flat_other = [t for w in other for t in w]
         score = 0
         for w in words:
-            if any(t.startswith(w) for t in name):
-                score += 3
-            elif any(t.startswith(w) for t in flat_other):
-                score += 2
-            elif any(t.startswith(w) for t in line):
-                score += 1
-            else:
-                score = -1
+            s = _word_score(w, name, flat_other, line)
+            if not s:
                 break
-        if score < 0:
-            continue
-        if any(" ".join(w) == phrase for w in other) or " ".join(name).startswith(phrase):
-            score += 3
-        found.append((-score, n, spot))
+            score += s
+        else:
+            if any(" ".join(w) == phrase for w in other) or " ".join(name).startswith(phrase):
+                score += 3
+            found.append((-score, n, spot))
+    return found
+
+
+#: The most How-To videos offered after the controls found.
+VIDEOS_MOST = 4
+
+
+def video_spots(query: str) -> list[Spot]:
+    """The How-To videos whose question or keywords hold every word of ``query``, as spots of
+    the How To page: "How to fix a stuck mission (video)"."""
+    from .. import howto
+    words = [w for w in _tokens(query) if w not in STOP]
+    if not words:
+        return []
+    return [Spot(f"{v.question} (video)", "opens the How To page at this video", "howto",
+                 find="@tree", video=v.id)
+            for v in howto.matches(howto.videos().rows, " ".join(words))[:VIDEOS_MOST]]
+
+
+def offered(query: str) -> list[Spot]:
+    """What the search box offers for ``query``: the controls, then the How-To videos."""
+    return matches(query) + video_spots(query)
+
+
+def matches(query: str, spots: tuple[Spot, ...] = SPOTS, most: int = 8) -> list[Spot]:
+    """The spots ``query``'s words match, best first: every word must start a word of its
+    name, its other words or its line (a whole phrase of its other words counts too); words
+    of a question ("how do I") are left out. When that finds nothing, words of a task that say
+    what to do ("add", "get more") are left out too (only words that are no control's name:
+    "max" or "edit" stay)."""
+    words = _tokens(query)
+    words = [w for w in words if w not in STOP] or words
+    if not words:
+        return []
+    found = _strict(words, spots)
+    if not found:
+        core = [w for w in words if w not in FILLER]
+        if core and core != words:
+            found = _strict(core, spots)
     return [s for _score, _n, s in sorted(found)[:most]]
 
 
@@ -570,7 +637,7 @@ def flash(app, widget, times: int = 3, ms: int = 220) -> list:
     return [f for f, *_rest in frames]
 
 
-def go(app, spot: Spot) -> object:
+def go(app, spot: Spot, words: str = "") -> object:
     """Show ``spot``'s page and flash its control; the status bar says where it is (and, on a
     menu, what to right-click). The control flashed, or None. While a change is written, no
     other page shows (App.writing_now)."""
@@ -578,6 +645,11 @@ def go(app, spot: Spot) -> object:
     if (spot.page and spot.page != getattr(app, "current", "") and writing is not None
             and writing()):
         return None
+    if spot.video:                      # a How-To video: its row on the How To page, not the browser
+        page = app.open_howto(spot.video, words)
+        if page is not None:
+            app.set_status(f"{spot.name}: Watch opens it in your web browser.")
+        return page
     if spot.page:
         app.step()
         app.show(spot.page, record=False)
@@ -648,7 +720,7 @@ class Offer:
         if not text or text == self.hint or len(text) < 2:
             self.close()
             return
-        self.offer(matches(text))
+        self.offer(offered(text))
 
     def _make(self) -> None:
         self.win = tk.Toplevel(self.app)
@@ -735,11 +807,12 @@ class Offer:
         if not sel or sel[0] >= len(self.shown):    # the line saying nothing matches
             return
         spot = self.shown[sel[0]]
+        typed = self.entry.get().strip()
         self.close()
         self.entry.delete(0, "end")
         if self.hint:
             self.entry.insert(0, self.hint)
-        go(self.app, spot)
+        go(self.app, spot, "" if typed == self.hint else typed)
 
     def _clicked(self, e) -> None:
         if self.is_open and e.widget is not self.box and e.widget is not self.entry:

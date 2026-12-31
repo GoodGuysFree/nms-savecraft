@@ -44,7 +44,10 @@ def kinds(found, kind=None):
 # --- the detectors ---------------------------------------------------------------------------
 
 def test_a_healthy_save_has_no_problem():
-    assert problems.check(look(healthy(), newest=NEWEST, base_version=4233)) == []
+    # a suggestion is no problem (its parts sit on one another: Remove duplicates is offered)
+    found = problems.check(look(healthy(), newest=NEWEST, base_version=4233))
+    assert [p for p in found if not p.suggestion] == []
+    assert all(p.fix and not p.warning for p in found)
 
 
 def test_corvettes_out_of_place_are_problems_and_put_back_where_known():
@@ -66,7 +69,7 @@ def test_corvettes_out_of_place_are_problems_and_put_back_where_known():
         applied(root, edit))))
 
 
-def test_a_design_no_ship_uses_goes_to_ship_slots_and_a_draft_is_a_warning():
+def test_a_design_no_ship_uses_goes_to_ship_slots_and_a_draft_is_a_suggestion():
     """A corvette design that would appear on the right-side panel of the Ship slots page has
     a Go there to Ship slots for fixing."""
     root = healthy()
@@ -76,11 +79,12 @@ def test_a_design_no_ship_uses_goes_to_ship_slots_and_a_draft_is_a_warning():
     draft = base("UITempShipBase", MINE)
     draft["Objects"] = [{"ObjectID": "^PART", "Timestamp": 1} for _ in range(12)]
     bases.append(json.loads(api.dumps_named(draft)))
-    found = problems.corvettes(look(root))
-    orphan, drafted = found
+    (orphan,) = problems.corvettes(look(root))
+    (drafted,) = problems.corvette_drafts(look(root))
     assert orphan.where == ("shipslots", None, 2) and not orphan.fix and not orphan.warning
     assert "4-part corvette design is linked to slot 1" in orphan.words
-    assert drafted.warning and "12 parts" in drafted.words
+    assert drafted.suggestion and not drafted.warning and "12 parts" in drafted.words
+    assert drafted.fix and "Clear draft" in drafted.fix and drafted.kind == "draft"
     with pytest.raises(EditError):
         problems.fix_edit(root, orphan)
 
@@ -211,7 +215,8 @@ def test_gaps_in_the_archive_are_problems_in_the_rack_warnings():
     archive, rack = problems.storage_gaps(look(testing.obfuscated(root)))
     assert not archive.warning and "Starship Archive" in archive.words
     assert archive.where == ("shipslots", None, None)
-    assert rack.warning and "rack storage" in rack.words and rack.where == ("multitools",)
+    assert not rack.suggestion and not rack.warning and "wrong multi-tool" in rack.words
+    assert rack.where == ("multitools",) and "Close the gap" in rack.fix and not archive.fix
     # the same in the expedition: Go there opens that game's Ship slots
     root["ExpeditionContext"] = json.loads(json.dumps(root["BaseContext"]))
     root["BaseContext"]["PlayerStateData"].update(ArchivedShipOwnership=[],
@@ -981,3 +986,44 @@ def test_the_orb_flag_alone_or_a_season_with_no_orb_is_no_problem():
     assert problems.stuck_as_orb(look(_orb_save(start=False))) == []   # the game ignores it
     assert problems.stuck_as_orb(look(_orb_save(flag=False))) == []
     assert any(p.kind == "orb" for p in problems.check(look(_orb_save())))
+
+
+def _gapped_rack(extra=None):
+    from nms_savecraft import toolrack
+    from .test_copies import TOOL
+    tools = [json.loads(json.dumps(toolrack.EMPTY_RECORD)) for _ in range(5)]
+    for n, seed in ((1, "0x5"), (3, "0x6")):            # places 2 and 4 filled: two gaps
+        tools[n]["MultitoolData"]["Resource"]["Filename"] = TOOL
+        tools[n]["MultitoolData"]["Seed"] = [True, seed]
+        tools[n]["ArchivedName"] = f"Tool {seed}"
+    if extra is not None:
+        extra(tools)
+    root = tools_save("Main", [tool("Spark", 7)], [ship("Swift")], [False])
+    root["BaseContext"]["PlayerStateData"]["ArchivedMultitools"] = tools
+    return testing.obfuscated(root)
+
+
+def test_close_the_gap_moves_the_tools_down_in_order_and_asks_first():
+    """GGF 2026-12-31: the rack gap is a suggestion; its fix moves the stored tools down, in
+    their order, the empty places to the end; nothing else changes."""
+    from nms_savecraft import toolrack
+    root = _gapped_rack()
+    (rack,) = [p for p in problems.storage_gaps(look(root)) if p.args[1] == "rack"]
+    edit = problems.fix_edit(root, rack)
+    assert edit.ask and "not tried in the game" in edit.ask.lower()
+    after = applied(root, edit)
+    r = toolrack.rack_of(after)
+    assert not r.gap and [s.at for s in r.records] == [0, 1]
+    assert [s.name for s in r.records] == ["Tool 0x5", "Tool 0x6"]     # in their order
+    assert r.size == 5                                                # the list's size kept
+    assert problems.storage_gaps(look(after)) == []
+
+
+def test_a_place_that_only_looks_empty_is_never_written_over():
+    from nms_savecraft import toolrack
+
+    def stray(tools):                                   # place 1: no model, but a seed
+        tools[0]["MultitoolData"]["Seed"] = [True, "0x9"]
+    root = _gapped_rack(stray)
+    with pytest.raises(EditError, match="Place 1 .* still holds something"):
+        toolrack.close_gap(root)

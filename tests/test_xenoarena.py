@@ -386,3 +386,25 @@ def test_cancel_changes_nothing_and_no_rules_greys_the_classes(window, monkeypat
         page.edit(("pet", 0))
     assert seen["whose"] == editcompanion.NO_RULES and seen["boxes"] == 0
     assert window.held.changes[0].what == "rename companion 'Tom' to 'Whiskers'"
+
+
+def test_change_is_greyed_until_a_class_or_the_name_differs(window, monkeypatch):
+    """GGF 2026-12-29: greyed when it cannot do anything."""
+    page = _companions(window)
+    seen = {}
+
+    def steps(win):
+        parts = win.parts
+        seen["start"] = parts["change"].instate(["disabled"])
+        parts["name_box"].insert("end", "x")
+        seen["named"] = parts["change"].instate(["disabled"])
+        parts["name_box"].delete(len(parts["name_box"].get()) - 1, "end")
+        seen["back"] = parts["change"].instate(["disabled"])
+        parts["classes"][0].current(3)
+        parts["classes"][0].event_generate("<<ComboboxSelected>>")
+        seen["classed"] = parts["change"].instate(["disabled"])
+        parts["cancel"].invoke()
+    _drive(window, steps)
+    with testing.game_closed():
+        page.edit(("pet", 0))
+    assert seen == {"start": True, "named": False, "back": True, "classed": False}

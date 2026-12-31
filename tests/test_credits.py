@@ -28,7 +28,7 @@ def _texts(page):
 def test_credits_is_under_settings_and_the_changelog_under_it(app):
     """The Changelog page is below the Credits."""
     keys = [k for k, _label, _cls in app.page_defs]
-    assert keys[-3:] == ["settings", "credits", "changelog"]
+    assert keys[-4:] == ["settings", "howto", "credits", "changelog"]    # How To after Settings
     assert dict((k, label) for k, label, _c in app.page_defs)["credits"] == "Credits"
 
 

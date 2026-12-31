@@ -17,6 +17,7 @@ Problems, by code:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from nms_save_vault.core import api
@@ -322,6 +323,120 @@ def remove(root: dict, at: int, context: str = "base") -> Edit:
     return Edit(f"remove a {parts}-part corvette design", (api.Remove(path),),
                 ask=f"Delete this {parts}-part corvette design from the save? The Vault keeps "
                     "the save as it was before.")
+
+
+#: The words of the Ship slots action that takes another player's station parts out of a
+#: corvette (P97, NMS-Unpack docs/corvette-griefing.md).
+#: A corvette's parts, by name and count, on the clipboard (a viewer's wish, GGF 2026-12-29).
+PART_LIST_ACTION = "Copy part list"
+NO_DESIGN = "it has no design linked"
+
+
+def part_list(root: dict, slot: int, context: str = "base", data=None,
+              name: str = "") -> str:
+    """The parts a corvette's design holds, one line each, most first: "4 x Alkali Hull"
+    (the build grid and Auto-Power left out, as the workshop never shows them); the first line
+    names the corvette and the total. Refused, saying why, when no design is linked."""
+    from .inventory_edits import _label
+    s = slots_of(root, context)
+    card = s.cards[slot] if 0 <= slot < len(s.cards) else None
+    if card is None or not card.corvette or not card.designs:
+        raise EditError(f"This corvette's parts can't be listed: {NO_DESIGN}.")
+    bases = api.items(copies._node(root, _psd_at(root, context)), "PersistentPlayerBases")
+    counts: dict[str, int] = {}
+    for d in card.designs:              # every design naming it, a copy number left off
+        for oid, n in _ids(bases[d.at]).items():
+            key = re.sub(r"\.\d+$", "", oid)
+            counts[key] = counts.get(key, 0) + n
+    total = sum(counts.values())
+    lines = [f"{name or 'Corvette'}: {total} part{'s' if total != 1 else ''}"]
+    for item, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        lines.append(f"{n} x {_label(data, item, 'Product')}")
+    return "\n".join(lines)
+
+
+FOREIGN_ACTION = "Remove foreign parts..."
+#: Why it is greyed when the corvette's design holds none.
+NO_FOREIGN = "its design holds no station parts"
+#: A part id's copy number, as a tool outside the game names copies ("STA_50.001"); the game's
+#: own ids never hold a dot (game 7.16: none of its 2,372 base objects).
+_COPY_SUFFIX = re.compile(r"\.\d+$")
+
+
+def foreign_part(object_id: object) -> bool:
+    """Whether ``object_id`` is a space station's exterior part (``STA_`` and a name, or a copy
+    of one: ``STA_50.001``). The game builds those only on a space station's outside, never in
+    a corvette (game 7.16: all 99 ``STA_`` parts; no corvette part's id starts with ``STA_``),
+    so one in a corvette's design did not come from the game's own building. Only these:
+    a part a corvette may hold (``SHIELDSTATION`` is one, and the game deletes it in the ship)
+    is never one, whatever its size."""
+    if not isinstance(object_id, str):
+        return False
+    bare = _COPY_SUFFIX.sub("", object_id.lstrip("^"))
+    return bare.upper().startswith("STA_") and len(bare) > 4
+
+
+def foreign_parts(root: dict, slot: int, context: str = "base") -> list[tuple[int, list[str]]]:
+    """The station parts (:func:`foreign_part`) in the designs naming the corvette in ``slot``:
+    (design's place, its foreign part ids in order), designs with none left out."""
+    try:
+        psd = copies._node(root, psd_path(root, context))
+    except EditError:
+        return []
+    out = []
+    for at, b in enumerate(api.items(psd, "PersistentPlayerBases")):
+        if api.get(b, "BaseType", "PersistentBaseTypes") != DESIGN or \
+                api.get(b, "UserData") != slot:
+            continue
+        ids = [api.get(o, "ObjectID") for o in api.items(b, "Objects")]
+        found = [i.lstrip("^") for i in ids if foreign_part(i)]
+        if found:
+            out.append((at, found))
+    return out
+
+
+def foreign_words(ids: list[str]) -> str:
+    """The parts ``ids`` in a few words: "42 parts: STA_50 (42)"."""
+    counts: dict[str, int] = {}
+    for i in ids:
+        bare = _COPY_SUFFIX.sub("", i)
+        counts[bare] = counts.get(bare, 0) + 1
+    named = ", ".join(f"{k} ({n})" if n > 1 else k for k, n in list(counts.items())[:LISTED])
+    more = f" and {len(counts) - LISTED} more kinds" if len(counts) > LISTED else ""
+    return f"{len(ids)} part{'s' if len(ids) != 1 else ''}: {named}{more}"
+
+
+#: The most kinds of part one question names before "and N more kinds".
+LISTED = 4
+
+
+def remove_foreign_parts(root: dict, slot: int, context: str = "base") -> Edit:
+    """The edit that takes the station parts (:func:`foreign_part`) out of the designs naming
+    the corvette in ``slot``; every other part stays as it is. Asked first. Refused when there
+    are none."""
+    found = foreign_parts(root, slot, context)
+    if not found:
+        raise EditError("That corvette's design holds no station parts.")
+    why = refusal(root, slot, context)      # the workshop's draft of it, or the player aboard
+    if why:
+        raise EditError(why)
+    base_at = _psd_at(root, context) + ("PersistentPlayerBases",)
+    psd = copies._node(root, psd_path(root, context))
+    bases = api.items(psd, "PersistentPlayerBases")
+    changes, ids = [], []
+    for at, gone in found:
+        kept = [o for o in api.items(bases[at], "Objects")
+                if not foreign_part(api.get(o, "ObjectID"))]
+        changes.append(api.Replace(base_at + (at, "Objects"), api.dumps(kept)))
+        ids += gone
+    words = foreign_words(ids)
+    return Edit(f"remove {len(ids)} station part{'s' if len(ids) != 1 else ''} from the corvette "
+                f"in slot {slot + 1}", tuple(changes),
+                ask=f"Remove the space-station parts from this corvette's design ({words})? "
+                    "The game builds them only on a station's outside, never in a corvette, "
+                    "and won't delete them in the ship. Every other part stays. "
+                    "This has not been tried in the game yet. The Vault "
+                    "keeps the save as it was before.")
 
 
 #: An empty inventory of an empty ship slot, as the game writes it once the save is loaded

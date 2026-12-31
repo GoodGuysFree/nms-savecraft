@@ -285,6 +285,46 @@ def store(root: dict, index: int, context: str = "base", *, shown_name: str = ""
     return Edit(f"store the multi-tool {said} in the rack", tuple(changes))
 
 
+def _truly_empty(record: object) -> bool:
+    """A record that holds nothing at all: not filled, and no Store slot, seed or model left in
+    it (one that only looks empty is never written over)."""
+    if _filled(record):
+        return False
+    tool = api.get(record, "MultitoolData")
+    seed = api.get(tool, "Seed")
+    return (not api.items(api.get(tool, "Store"), "Slots")
+            and not (isinstance(seed, list) and seed and seed[0] is True)
+            and not _text(api.get(tool, "Resource", "Filename")).strip())
+
+
+def close_gap(root: dict, context: str = "base") -> Edit:
+    """The edit that closes the gaps of the rack storage (GGF 2026-12-31): every stored
+    multi-tool moves down, in its order, over the empty places before it, and the empty places
+    go to the end, as the game keeps the list. Refused, naming it, when a place counted empty
+    still holds something (a Store, a seed or a model). Asked first."""
+    at = psd_path(root, context)
+    records = api.items(copies._node(root, at), LIST)
+    rack = rack_of(root, context)
+    if not rack.gap:
+        raise EditError("The multi-tool rack storage has no empty place between its "
+                        "multi-tools.")
+    odd = [n for n, r in enumerate(records) if not _filled(r) and not _truly_empty(r)]
+    if odd:
+        raise EditError(f"Place {odd[0] + 1} of the multi-tool rack storage looks empty but "
+                        f"still holds something, so Savecraft leaves the rack alone.")
+    filled = [r for r in records if _filled(r)]
+    order = filled + [r for r in records if not _filled(r)]
+    changes = tuple(api.Replace(at + (LIST, n), api.dumps(r))
+                    for n, (r, was) in enumerate(zip(order, records)) if r is not was)
+    moved = sum(1 for n, r in enumerate(filled) if r is not records[n])
+    ask = (f"Close the gap in the multi-tool rack storage? {moved} multi-tool"
+           f"{'s' if moved != 1 else ''} move{'' if moved != 1 else 's'} down over the empty "
+           f"place{'s' if len(records) - len(filled) != 1 else ''} before "
+           f"{'them' if moved != 1 else 'it'}, in their order; nothing else changes. Not tried "
+           f"in the game yet. The Vault keeps the save as it was before, and Undo puts it back.")
+    return Edit(f"close the gap in the multi-tool rack storage ({moved} moved down)", changes, ask)
+
+
 def take_out(root: dict, j: int, context: str = "base") -> Edit:
     """The edit that takes the multi-tool of rack record ``j`` (its place) out of the rack
     into the save's multi-tools, as the game's RESTORE MULTI-TOOL does:

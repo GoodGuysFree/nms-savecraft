@@ -128,6 +128,24 @@ class WelcomeWindow(tk.Toplevel):
         self.heading = messagebox.heading(frm, app, TITLE)
         points = list(POINTS) + ([BACKUP_POINT] if back_up is not None else [])
         self.words = self._points(frm, points)
+        # two How-To videos to start with, in the browser (GGF 2026-12-31)
+        from .. import howto
+        from .itemactions import tip
+        from .pages_howto import open_link
+        videos = howto.videos()
+        watch = ttk.Frame(frm)
+        watch.pack(anchor="w", pady=(10, 0))
+        self.watch_btns = []
+        for vid, words in howto.WELCOME_VIDEOS:
+            video = videos.by_id(vid)
+            link = videos.link(video) if video is not None else None
+            b = ttk.Button(watch, text=words,
+                           command=(lambda u=link: open_link(u)) if link else None)
+            b.pack(side="left", padx=(0, 6))
+            if not link:
+                b.state(["disabled"])
+                tip(b, howto.COMING_SOON)
+            self.watch_btns.append(b)
         self.hide = tk.BooleanVar(self, value=False)
         bar = ttk.Frame(frm)
         bar.pack(fill="x", pady=(14, 0))

@@ -174,6 +174,19 @@ def dialog(app, pilot: pilots.Pilot, name: str, data) -> tuple[int, int] | None:
 
     def show(_event=None) -> None:
         preview.configure(text="\n".join(lines(pilots.traits(rank(), state["seed"]), data)))
+        refresh()
+
+    def refresh() -> None:
+        """Change greyed while the seed and class are the pilot's own (GGF 2026-12-29: greyed
+        when it cannot do anything), and while seeds are being tried."""
+        b = state.get("change_b")
+        if b is None or state.get("finding"):
+            return
+        same = (state["seed"], rank()) == (pilot.seed, pilot.rank)
+        try:
+            b.state(["disabled"] if same else ["!disabled"])
+        except tk.TclError:
+            pass
 
     def chosen(b: ttk.Combobox) -> int | None:
         return b.current() if b.current() > 0 else None
@@ -186,6 +199,7 @@ def dialog(app, pilot: pilots.Pilot, name: str, data) -> tuple[int, int] | None:
             return
         status.configure(text="Trying seeds as the game makes a pilot's traits (a few "
                               "seconds)...")
+        state["finding"] = True
         for b in (find_b, reroll_b, change_b, *boxes):
             b.state(["disabled"])
         r = rank()
@@ -204,10 +218,12 @@ def dialog(app, pilot: pilots.Pilot, name: str, data) -> tuple[int, int] | None:
         except queue.Empty:
             app.after(50, take)
             return
-        for b in (find_b, reroll_b, change_b):
+        state["finding"] = False
+        for b in (find_b, reroll_b):
             b.state(["!disabled"])
         for b in boxes:
             b.state(["!disabled", "readonly"])
+        refresh()
         if seed is None:
             status.configure(text="None was found with all of these in the time given: Find "
                                   "again, or choose fewer (Any).")
@@ -236,6 +252,7 @@ def dialog(app, pilot: pilots.Pilot, name: str, data) -> tuple[int, int] | None:
     buttons.grid(row=11, column=0, columnspan=2, sticky="e", pady=(10, 0))
     change_b = ttk.Button(buttons, text="Change", style="Accent.TButton", command=change)
     change_b.pack(side="right")
+    state["change_b"] = change_b
     ttk.Button(buttons, text="Cancel", command=close).pack(side="right", padx=6)
     reroll_b = ttk.Button(buttons, text="Reroll", command=reroll)
     reroll_b.pack(side="right", padx=6)

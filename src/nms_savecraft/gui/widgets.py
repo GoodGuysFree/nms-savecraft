@@ -848,6 +848,17 @@ def with_command(widget: tk.Misc, *sequences: str) -> tuple[str, ...]:
                              if s.startswith("<Control-"))
 
 
+def grab_holder(widget: tk.Misc) -> str:
+    """The path of the window that holds the grab in ``widget``'s display, or "" when none
+    does. Read as text: ``grab_current()`` makes a widget of it, and fails (KeyError) when that
+    window is Tk's own with no widget behind it, as the open list of a drop-down box is on a
+    Mac (Tk 8.6 grabs with it): a 0.1.8 tester's window lost its busy-box tick that way."""
+    try:
+        return str(widget.tk.call("grab", "current", widget._w))
+    except tk.TclError:                 # the window is going
+        return ""
+
+
 def key_words(widget: tk.Misc, text: str) -> str:
     """``text`` with its keys as a Mac names them: Ctrl is ⌘ there. Ctrl+Space stays, as
     Command+Space is the Mac's own Spotlight."""
@@ -998,10 +1009,12 @@ def _card_beside(ring, rows: int, columns: int) -> str:
     return "break"
 
 
-def enter_answers(win: tk.Misc, default) -> None:
+def enter_answers(win: tk.Misc, default, otherwise=None) -> None:
     """Enter in ``win`` answers with the button that has the keyboard, else with ``default``
     (its Accent button), as a box does (Enter did nothing); not in a
-    text of several lines, where it starts a line."""
+    text of several lines, where it starts a line. While ``default`` is greyed (an editor with
+    nothing changed), Enter calls ``otherwise`` (its Cancel: the window closes, as Enter did
+    before Change was greyed)."""
     def enter(_e=None) -> str | None:
         try:
             held = win.focus_get()
@@ -1015,6 +1028,8 @@ def enter_answers(win: tk.Misc, default) -> None:
             return "break"
         if not default.instate(["disabled"]):
             default.invoke()
+        elif otherwise is not None:
+            otherwise()
         return "break"
     win.bind("<Return>", enter, add="+")
     win.bind("<KP_Enter>", enter, add="+")

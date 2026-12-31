@@ -251,16 +251,18 @@ def test_while_work_goes_on_the_window_grabs_and_the_focus_stays(app):
 def test_reading_grabs_too_and_lets_go_after(app):
     _shows(app)
     during = []
-    app.after(40, lambda: during.append(_grabbed(app)))
+    for ms in range(20, 300, 20):          # under load one look may come before the grab
+        app.after(ms, lambda: during.append(_grabbed(app)))
     assert actions._looking(app, "Reading...", _sleep(0.3)) == "done"
     app.update()
-    assert during == [True] and app.grab_current() is None
+    assert True in during and app.grab_current() is None
 
 
 def test_an_error_in_the_work_lets_the_grab_go(app):
     _shows(app)
     during = []
-    app.after(40, lambda: during.append(_grabbed(app)))
+    for ms in range(20, 300, 20):          # under load one look may come before the grab
+        app.after(ms, lambda: during.append(_grabbed(app)))
 
     def boom():
         time.sleep(0.3)
@@ -268,7 +270,7 @@ def test_an_error_in_the_work_lets_the_grab_go(app):
     with pytest.raises(RuntimeError):
         actions.busy(app, "Making the change...", boom)
     app.update()
-    assert during == [True]
+    assert True in during
     assert app.grab_current() is None and not _held(app) and not app.work_box_shown()
 
 
@@ -376,3 +378,22 @@ def test_the_grab_s_frame_gone_mid_work_does_no_harm(app):
     assert actions.busy(app, "Making the change...", _sleep(0.4)) == "done"
     app.update()
     assert app.grab_current() is None and not _held(app)
+
+
+def test_a_grab_held_by_a_window_python_never_made_is_read_without_error(app):
+    """sc-questions 2026-12-30: a ttk Combobox's open list holds the grab with a Tk-only window;
+    grab_current() raised KeyError 'popdown' in the window's tick."""
+    _shows(app)
+    app.tk.call("toplevel", ".tkonly")          # a window Tk made, Python never did
+    app.update()
+    try:
+        app.tk.call("grab", "set", ".tkonly")
+        with pytest.raises(KeyError):
+            app.grab_current()                  # the old way fails here
+        assert app._grab_path() == ".tkonly"
+        app._grab_on()                          # another grab holds: nothing taken, no error
+        app._grab_off()
+        assert app._grab_path() == ".tkonly"    # theirs, left as it is
+    finally:
+        app.tk.call("grab", "release", ".tkonly")
+        app.tk.call("destroy", ".tkonly")

@@ -178,3 +178,25 @@ def test_a_stat_below_its_roll_is_marked_and_cancel_keeps_nothing(window):
     assert seen["low"].startswith("below its seed's roll (70.7)")
     assert seen["high"].startswith("outside its class's range")
     assert seen["open"]
+
+
+def test_change_is_greyed_until_something_differs(window):
+    """GGF 2026-12-29: greyed when it cannot do anything; on once a value differs."""
+    data = window.snapshot.data
+    fr = fe.read(writer.root_now(window.held, _freighter(window).place), "base", data)
+    seen = {}
+
+    def steps(win):
+        parts = win.parts
+        seen["start"] = parts["change"].instate(["disabled"])
+        parts["name_box"].insert("end", "x")
+        seen["named"] = parts["change"].instate(["disabled"])
+        parts["name_box"].delete(len(parts["name_box"].get()) - 1, "end")
+        seen["back"] = parts["change"].instate(["disabled"])
+        var, _w, _f = parts["stats"]["FREI_FLEET"]
+        var.set("lots")                             # not a number: on, to say why
+        seen["typo"] = parts["change"].instate(["disabled"])
+        parts["cancel"].invoke()
+    _drive(window, steps)
+    assert editfreighter.dialog(window, fr, "Ark", data) is None
+    assert seen == {"start": True, "named": False, "back": True, "typo": False}

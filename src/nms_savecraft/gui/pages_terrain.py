@@ -106,6 +106,21 @@ DIG_TIPS = {
 }
 FREES_NOTE = "Restoring all of these digs, each one whole, frees {n} base area{s}."
 
+#: One planet holding this share of a store's edits or more is named under By planet (an idea
+#: from a contributor's terrain tool, GGF 2026-12-29).
+HEAVY_SHARE = 0.25
+HEAVY_NOTE = "{planet} holds {pct}% of the terrain edits listed here."
+
+
+def heavy_planets(planets, total: int) -> list:
+    """The planets holding :data:`HEAVY_SHARE` of ``total`` edits or more, the most first;
+    none when there is only one planet (it holds them all)."""
+    planets = list(planets)
+    if total <= 0 or len(planets) < 2:
+        return []
+    return sorted((p for p in planets if p.edits / total >= HEAVY_SHARE),
+                  key=lambda p: -p.edits)
+
 
 def frees_words(n: int) -> str:
     """The digs table's "Frees a base area" cell."""
@@ -343,10 +358,13 @@ class TerrainPage(ttk.Frame):
                                                    ("protected", "Base areas", 90),
                                                    ("orphans", "Left by deleted bases", 150),
                                                    ("buffers", "Terrain areas", 100),
-                                                   ("edits", "Terrain edits", 100)], height=8)
-        for col in ("bases", "protected", "orphans", "buffers", "edits"):
+                                                   ("edits", "Terrain edits", 100),
+                                                   ("share", "Share", 70)], height=8)
+        for col in ("bases", "protected", "orphans", "buffers", "edits", "share"):
             self.planets.column(col, anchor="center")
-        frame.pack(anchor="w", pady=(0, 8))
+        frame.pack(anchor="w", pady=(0, 2))
+        self.heavy_note = ttk.Label(body, text="", style="Muted.TLabel", justify="left")
+        self.heavy_note.pack(anchor="w", pady=(0, 8))
         make_sortable(self.planets)
         self._fill()
 
@@ -921,10 +939,17 @@ class TerrainPage(ttk.Frame):
 
     def _fill_planets(self) -> None:
         self.planets.delete(*self.planets.get_children())
-        for n, p in enumerate(self._planets if self.planner is not None else []):
+        planets = self._planets if self.planner is not None else []
+        total = sum(p.edits for p in planets)
+        for n, p in enumerate(planets):
+            share = f"{round(100 * p.edits / total)}%" if total else ""
             self.planets.insert("", "end", iid=f"p{n}", values=(
                 self._labels.get(p.address, ""), p.bases, p.protected, p.orphans, p.buffers,
-                _n(p.edits)))
+                _n(p.edits), share))
+        heavy = heavy_planets(planets, total)
+        self.heavy_note.configure(text="\n".join(
+            HEAVY_NOTE.format(planet=self._labels.get(p.address, "") or "One planet",
+                              pct=round(100 * p.edits / total)) for p in heavy))
         if hasattr(self.planets, "sorter"):
             self.planets.sorter.again()
         if hasattr(self.bases, "sorter"):

@@ -160,3 +160,18 @@ def test_one_picked_keeps_the_menu_as_it_was(editable, monkeypatch):
     assert any(k.startswith("Damage the slot") for k in shown) == (
         (c.owner, c.field) in ie.DAMAGE_FAMILIES) and "Remove" in shown
     assert shown[next(k for k in shown if k.startswith("Duplicate"))][0] == "normal"
+
+
+def test_a_supercharged_slot_is_unsupercharged_alone_or_several_at_once(tmp_path):
+    """GGF 2026-12-29: un-supercharge a single slot; its technology stays."""
+    data = gamedata.GameData(data_root(tmp_path / "d"), "200")
+    root = tech_save("B")
+    charged = _after(root, ie.supercharge_slots(root, TECH, [(0, 0), (1, 0), (2, 0)], data))
+    one = ie.unsupercharge_slots(charged, TECH, [(1, 0)], data)
+    assert one.what.startswith("unsupercharge a slot") and not one.ask
+    assert specials(_after(charged, one), TECH) == [(0, 0), (2, 0)]
+    both = ie.unsupercharge_slots(charged, TECH, [(0, 0), (2, 0)], data)
+    assert "2 slots" in both.what and specials(_after(charged, both), TECH) == [(1, 0)]
+    with pytest.raises(EditError, match="not supercharged"):
+        ie.unsupercharge_slots(charged, TECH, [(3, 0)], data)
+    assert ie.charged_cells(ie.inventory(charged, TECH), data) == {(0, 0), (1, 0), (2, 0)}

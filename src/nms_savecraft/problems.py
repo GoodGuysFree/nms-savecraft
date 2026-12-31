@@ -22,9 +22,9 @@ from dataclasses import dataclass
 
 from nms_save_vault.core import api
 
-from . import authentication, construction, copies, eggcheck, missions, multitools, present
+from . import authentication, basepermissions, construction, copies, eggcheck, missions, multitools, present
 from . import inventory_edits as ie
-from . import exocraft, freighter, orb, shiparchive, shipslots, toolrack, writer
+from . import exocraft, freighter, optimize, orb, shiparchive, shipslots, toolrack, writer
 from .edits import Edit, EditError, game_of, psd_path
 
 log = logging.getLogger(__name__)
@@ -60,6 +60,10 @@ class Problem:
     # what causes it, as the Problems page's Asset column names it (filterable
     # by the type of asset causing the trouble); "" for :func:`asset_of`'s
     asset: str = ""
+    # something that works but may be better changed: not counted, with Fix it (GGF
+    # 2026-12-31: problems and suggestions have Fix it, warnings are what Savecraft can't
+    # help). Last, so problems kept by an older version still read in their order.
+    suggestion: bool = False
 
 
 @dataclass(frozen=True)
@@ -302,14 +306,69 @@ def _corvettes_of(root: dict, context: str) -> list[Problem]:
             "corvette", f"A {d.parts}-part corvette design{game} is linked to {on}, which holds "
                         f"no corvette: the game ignores it.",
             context=context, where=("shipslots", None, d.at)))
-    for draft in s.drafts:
-        shown = draft.parts if draft.shown is None else draft.shown
-        out.append(Problem(
-            "corvette", f"The corvette workshop{game} holds an unfinished draft ({shown:,} parts). "
-                        f"Its parts count toward the base part limit until you finish or cancel "
-                        f"it at the workshop, or Clear draft... on the Ship slots page puts its "
-                        f"parts back in the {shipslots.CACHE_NAME}.",
-            warning=True, context=context, where=("shipslots", None, None)))
+    return out
+
+
+def _clear_draft(root: dict, p: Problem, data=None) -> Edit:
+    (context,) = p.args
+    return shipslots.clear_draft(root, context, data)
+
+
+@kind("draft", fix=_clear_draft)
+def corvette_drafts(look: Look) -> list[Problem]:
+    """An unfinished draft at the corvette workshop: its parts count toward the base part limit;
+    a suggestion, with Clear draft (its parts back in the cache) as Fix it."""
+    out = []
+    for context in _contexts(look.root):
+        game = " in the expedition" if context == "expedition" else ""
+        for draft in shipslots.slots_of(look.root, context).drafts:
+            shown = draft.parts if draft.shown is None else draft.shown
+            out.append(Problem(
+                "draft", f"The corvette workshop{game} holds an unfinished draft ({shown:,} "
+                         f"parts). Its parts count toward the base part limit until you finish "
+                         f"or cancel it at the workshop.",
+                f"Clear draft: its parts go back into the {shipslots.CACHE_NAME}, as the "
+                f"workshop's Start fresh design does (asked first).",
+                suggestion=True, context=context, where=("shipslots", None, None),
+                args=(context,), asset="Corvette"))
+    return out
+
+
+# --- station parts put into a corvette (P97, NMS-Unpack docs/corvette-griefing.md) ---------
+
+def _remove_foreign(root: dict, p: Problem, data=None) -> Edit:
+    context, slot = p.args
+    return shipslots.remove_foreign_parts(root, slot, context)
+
+
+@kind("foreign parts", fix=_remove_foreign)
+def foreign_parts(look: Look) -> list[Problem]:
+    """Corvettes whose design holds space-station exterior parts (shipslots.foreign_part): the
+    game builds those only on a station's outside and won't delete them in the ship. Fix it
+    takes them out, every other part staying."""
+    out = []
+    for context in _contexts(look.root):
+        s = shipslots.slots_of(look.root, context)
+        game = " in the expedition" if context == "expedition" else ""
+        for card in s.cards:
+            if not card.corvette:
+                continue
+            found = shipslots.foreign_parts(look.root, card.slot, context)
+            if not found:
+                continue
+            ids = [i for _at, part_ids in found for i in part_ids]
+            name = shipslots.shown_name(card)
+            who = (f"The corvette '{name}' (slot {card.slot + 1}){game}"
+                   if card.asset and card.asset.name
+                   else f"The corvette in slot {card.slot + 1}{game}")
+            out.append(Problem(
+                "foreign parts",
+                f"{who} holds space-station parts ({shipslots.foreign_words(ids)}). The game "
+                f"builds them only on a station's outside, never in a corvette, and won't "
+                f"delete them in the ship.",
+                "Take the station parts out of its design (not tried in the game yet).",
+                context=context, where=("shipslots", card.slot, None),
+                args=(context, card.slot), asset="Corvette"))
     return out
 
 
@@ -550,7 +609,14 @@ def tool_order(look: Look) -> list[Problem]:
 
 # --- gaps the game does not expect (rack storage, Starship Archive) --------------------------
 
-@kind("storage")
+def _close_gap(root: dict, p: Problem, data=None) -> Edit:
+    context, which = p.args
+    if which != "rack":
+        raise EditError("Savecraft has no fix for this.")
+    return toolrack.close_gap(root, context)
+
+
+@kind("storage", fix=_close_gap)
 def storage_gaps(look: Look) -> list[Problem]:
     """An empty place between the multi-tools of the rack storage (a warning: the game does not
     expect it), or between the ships of the Starship Archive (the game would take out the wrong
@@ -562,14 +628,18 @@ def storage_gaps(look: Look) -> list[Problem]:
                 "storage", f"The Starship Archive{_game(context)} has an empty place between its "
                            f"ships: the game would take out the wrong ship after it. Savecraft "
                            f"leaves the archive alone.",
-                context=context, where=("shipslots", None, None), asset="Starship Archive"))
+                context=context, where=("shipslots", None, None), asset="Starship Archive",
+                args=(context, "archive")))
         if toolrack.rack_of(root, context).gap:
             out.append(Problem(
                 "storage", f"The multi-tool rack storage{_game(context)} has an empty place "
-                           f"between its multi-tools, which the game does not expect. Savecraft "
-                           f"leaves the rack alone.",
-                warning=True, context=context,
-                where=("multitools",), asset="Multi-tool rack"))
+                           f"between its multi-tools: the game would take out or destroy the "
+                           f"wrong multi-tool after it.",
+                "Close the gap: the multi-tools after it move down, in their order, and the "
+                "empty places go to the end, as the game keeps the list (asked first; not tried "
+                "in the game yet).",
+                context=context, where=("multitools",),
+                asset="Multi-tool rack", args=(context, "rack")))
     return out
 
 
@@ -695,6 +765,32 @@ def part_limit(look: Look) -> list[Problem]:
     return out
 
 
+def _remove_duplicates(root: dict, p: Problem, data=None) -> Edit:
+    (context,) = p.args
+    return optimize.remove_duplicates(root, context)
+
+
+@kind("duplicates", fix=_remove_duplicates)
+def duplicate_parts(look: Look) -> list[Problem]:
+    """Base parts sitting exactly on another copy of themselves (optimize.duplicates): they count
+    toward the limit and add nothing; a suggestion, Remove duplicates as Fix it."""
+    out = []
+    for context in _contexts(look.root):
+        found = optimize.duplicates(look.root, context)
+        n = sum(len(d.objects) for d in found)
+        if not n:
+            continue
+        out.append(Problem(
+            "duplicates", f"Its bases{_game(context)} hold {n:,} part{'s' if n != 1 else ''} "
+                          f"sitting exactly on another copy of the same part: they count toward "
+                          f"the game's limit of {construction.LIMIT:,} and add nothing.",
+            "Remove the copies; the first copy of each part stays (as Optimize's Remove "
+            "duplicates).",
+            suggestion=True, context=context, where=("optimize",), args=(context,),
+            asset="Base"))
+    return out
+
+
 # --- what a new expedition would replace (marks.py "E") --------------------------------------
 
 @kind("expedition")
@@ -714,6 +810,55 @@ def expedition_assets(look: Look) -> list[Problem]:
     return [Problem("expedition", f"Its expedition part holds {', '.join(said)}: a new "
                                   f"expedition replaces that part, and what is in it is lost.",
                     warning=True, context="expedition")]
+
+
+# --- who may change the bases in multiplayer (basepermissions.py) ---------------------------
+
+def _protect(root: dict, p: Problem, data=None) -> Edit:
+    return basepermissions.protect(root)
+
+
+@kind("permissions", fix=_protect)
+def base_permissions(look: Look) -> list[Problem]:
+    """A save whose game's own multiplayer settings let anyone add or delete parts of its
+    bases (a new save and a new expedition start at "Can add base parts: Anyone"); fixed by
+    setting both to No one in every part of the save, in one change."""
+    found = basepermissions.open_to_anyone(look.root)
+    if not found:
+        return []
+    said = "; ".join(f"{'expedition' if c == 'expedition' else 'main game'}: "
+                     f"{basepermissions.said(priv)}" for c, priv in found.items())
+    return [Problem(
+        "permissions", f"Anyone in multiplayer may add or delete parts of its bases ({said}). "
+                       f"A new save and a new expedition start with Can add base parts: Anyone "
+                       f"and Can delete base parts: Group & Friends.",
+        "Set Can add base parts and Can delete base parts to No one, in "
+        + basepermissions.parts_changed(look.root)
+        + " (the game's own settings; Savecraft setting them is not tried in the game yet). "
+          "No one also keeps friends from building in your bases: for that, choose Friends "
+          "only in the game's settings instead.",
+        suggestion=True, context="", args=tuple(found), asset="Base")]
+
+
+def _pvp_off(root: dict, p: Problem, data=None) -> Edit:
+    return basepermissions.pvp_off(root)
+
+
+@kind("pvp", fix=_pvp_off)
+def pvp_open(look: Look) -> list[Problem]:
+    """A save whose "Allow PVP with" is Anyone (a new save starts that way): a suggestion, set
+    to No one in one change (NMS-Unpack docs/multiplayer-base-permissions.md)."""
+    found = basepermissions.pvp_open(look.root)
+    if not found:
+        return []
+    parts = " and ".join("the expedition" if c == "expedition" else "the main game"
+                         for c in found)
+    return [Problem(
+        "pvp", f"Allow PVP with is Anyone in {parts}: any player in multiplayer can damage you "
+               f"and your ship. A new save starts that way.",
+        f"Set Allow PVP with to No one in {parts}, so no other player can damage you (the game's "
+        f"own setting; Savecraft setting it is not tried in the game yet).",
+        suggestion=True, context="", args=tuple(found), asset="Player")]
 
 
 def shown(found: list[Problem]) -> list[Problem]:

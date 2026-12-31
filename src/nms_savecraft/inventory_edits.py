@@ -1618,6 +1618,34 @@ def _supercharge_slots(root: dict, where: tuple, cells: list, data: GameData | N
                 (_special_added(root, inv, cells, TECH_BONUS),), ask)
 
 
+def charged_cells(inv: api.Inventory, data: GameData | None) -> set:
+    """The supercharged slots of ``inv`` that Unsupercharge can take back (a technology
+    inventory's only), worked out once for a whole pick of slots."""
+    if not _chargeable(inv, data):
+        return set()
+    return set(_supercharged(inv))
+
+
+@_keeps_mirror
+def unsupercharge_slots(root: dict, where: tuple, cells: list, data: GameData | None) -> Edit:
+    """Take the supercharge off the slots ``cells`` (GGF 2026-12-29: un-supercharge a single
+    slot), in one change. The slot's technology, if any, stays; it loses the slot's bonus."""
+    inv = inventory(root, where)
+    cells = list(dict.fromkeys(tuple(c) for c in cells))
+    one = len(cells) == 1
+    if not _chargeable(inv, data):
+        raise EditError("Only a technology inventory's slots are supercharged.")
+    if not cells:
+        raise EditError("None of the slots picked is supercharged.")
+    have = _supercharged(inv)
+    if any(c not in have for c in cells):
+        raise EditError("That slot is not supercharged." if one
+                        else "A slot picked is not supercharged.")
+    drop = {(x, y, TECH_BONUS) for x, y in cells}
+    return Edit(f"unsupercharge {_slots_words(len(cells), inv)}",
+                (_specials(root, inv, drop),))
+
+
 #: Why Supercharge all slots and Revert supercharged are greyed.
 NOT_CHARGEABLE = "only a technology inventory's slots are supercharged"
 ALL_SUPERCHARGED = "every open slot is supercharged"

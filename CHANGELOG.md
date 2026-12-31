@@ -3,6 +3,28 @@
 What changed in each release of NMS Savecraft, the newest first. Savecraft shows the same on
 its Changelog page, and the first time a new version starts it shows what's new.
 
+## 0.1.9 - 2026-12-31
+
+- How To: short videos for each thing Savecraft does.
+  - A new How To page lists every How-To question, each with Watch, which opens the How-To video at that answer in your web browser. Search filters as you type, Page keeps one page's questions, and Clear Filter puts both back.
+  - Every page that has videos has How To... at the top, which opens How To at that page's questions. The search box at the top offers the videos too, and the Problems page has Watch how for the kinds a video shows, as does the welcome window for a first edit and for finding things.
+- Problems suggests what you may want to change.
+  - The Problems page has a new kind of row, the suggestion (+): something that works but you may want to change, with Fix it, and not counted as a problem. The Show filter lists problems, suggestions or warnings, or problems and suggestions together.
+  - Suggested: Allow PVP with and Can add or delete base parts set to Anyone (as a new save starts) can be set to No one; a corvette workshop's unfinished draft can be cleared; duplicate base parts can be removed. Savecraft setting the multiplayer settings is not tried in the game yet.
+  - A gap in the multi-tool rack storage is now a problem with Fix it: the game would take out or destroy the wrong multi-tool after it. Close the gap moves the stored multi-tools down in their order, as the game itself does when one is taken out (not tried in the game yet).
+- Corvettes: remove station parts, copy the part list.
+  - Ship slots: right-click a corvette for Remove foreign parts... when its design holds space-station exterior parts (STA_ parts, such as the entrance rings of the "sphere" griefing), which the game builds only on a station's outside and won't delete in the ship. Every other part stays. It asks first, and it has not been tried in the game yet. The Problems page lists such a corvette, with Fix it.
+  - Right-click a corvette for Copy part list: the parts its design holds, by name and count, go on the clipboard as text, to paste anywhere.
+- Greyed buttons in dialogs, and a drop-down list fix.
+  - In the freighter, frigate, companion and pilot editors and in Currencies..., Change is greyed until something differs from the save, and turns on as soon as a value does; a value that is not a number keeps it on, to say why. In windows where several entries are picked at once, the button is greyed while nothing is picked or the entries picked cannot go, with the reason under the list.
+  - On a Mac, opening a drop-down list, such as the Save list at the top of Inventories, raised an error in the background that stopped Savecraft from checking, every moment after that, that the window is let go once its work ends. The window now reads which window holds the mouse as text, and its check goes on even after one turn of it fails.
+- The search box finds what you type as a task.
+  - The search box at the top now finds a control from a task as you would say it: "add units", "get more nanites" or "open slots ship" find Currencies... and Open all slots, where before only the bare word ("units") did.
+- Terrain: each planet's share of the edits.
+  - The Terrain page's By planet list shows each planet's share of the save's terrain edits, and names a planet that holds a quarter of them or more.
+- A supercharged slot can be unsupercharged.
+  - On Inventories, right-click a supercharged slot of a technology inventory for Unsupercharge this slot (or pick several and unsupercharge them in one change). The technology in it stays; it only loses the slot's bonus.
+
 ## 0.1.8 - 2026-12-29
 
 - Credits: a Contributors section.

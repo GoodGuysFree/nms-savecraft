@@ -2,6 +2,8 @@
 small part on the left, or forced 3 per line). Made-up saves."""
 from __future__ import annotations
 
+import pytest
+
 from .test_gui import app, world  # noqa: F401 - the fixtures
 from .test_saves_menu import BUTTONS
 
@@ -15,6 +17,8 @@ def test_a_wide_window_has_every_button_on_one_line(app):
     app.geometry("3000x800")
     page = app.show("saves")
     app.update()
+    if app.winfo_width() < 3000:            # the screen holds no window that wide
+        pytest.skip(f"the screen allows {app.winfo_width()} pixels, not 3000")
     buttons = _buttons(page)
     assert len({b.winfo_rooty() for b in buttons}) == 1
     xs = [b.winfo_rootx() for b in buttons]

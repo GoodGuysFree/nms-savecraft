@@ -376,6 +376,9 @@ def test_an_odd_answer_from_github_is_a_failed_check(monkeypatch, body):
 
     from nms_savecraft import updates
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Answer(body))
+    # the answer's shape is what is tested: the Windows kit (a.zip) is this computer's, so a
+    # Mac or Linux, which pick their own kit, read its odd size too
+    monkeypatch.setattr(updates, "platform_key", lambda: "windows")
     with pytest.raises(updates.UpdateCheckError):
         updates.check("0.0.1")
 

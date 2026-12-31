@@ -15,7 +15,9 @@ from .test_shipslots_page import window  # noqa: F401 - the fixture
 #: A corvette's own entries its card menu has and the bar has not: the editor that set a ship's
 #: name and class is not for a corvette, so it keeps Rename... and Set class... (they
 #: left the bar with the ship's menu).
-CORVETTE_MENU_ONLY = frozenset({"Rename...", "Set class..."})
+#: Remove foreign parts... (another game's station parts, P97): a rare repair, on the menu only.
+CORVETTE_MENU_ONLY = frozenset({"Rename...", "Set class...", "Remove foreign parts...",
+                                "Copy part list"})
 
 
 def _text(label: str) -> str:

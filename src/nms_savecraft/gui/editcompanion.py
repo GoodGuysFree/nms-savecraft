@@ -160,6 +160,8 @@ def dialog(app, pet: xenoarena.Pet, shown: str, rules: xenoarena.Rules | None
         own_btn.state(["!disabled"] if can else ["disabled"])
         top = len(rules.classes) - 1
         max_btn.state(["!disabled"] if classes != (top,) * len(boxes) else ["disabled"])
+        if "refresh" in state:
+            state["refresh"]()
 
     def chosen_by_hand() -> None:
         state["own"] = False
@@ -218,9 +220,20 @@ def dialog(app, pet: xenoarena.Pet, shown: str, rules: xenoarena.Rules | None
     cancel.pack(side="right", padx=6)
     parts["change"], parts["cancel"] = ok, cancel
     win.protocol("WM_DELETE_WINDOW", close)
+
+    def refresh(*_a) -> None:
+        """Change greyed while nothing differs from the companion as it is (GGF 2026-12-29:
+        greyed when it cannot do anything)."""
+        try:
+            ok.state(["!disabled"] if xenoarena.changed(pet, wanted_now()) else ["disabled"])
+        except tk.TclError:
+            pass
+    state["refresh"] = refresh
+    name_var.trace_add("write", refresh)
     show()
+    refresh()
     closes_on_escape(win)
-    enter_answers(win, parts["change"])   # Enter: Change, as a box's default
+    enter_answers(win, parts["change"], parts["cancel"].invoke)   # Enter: Change, or close
     centre_over(win, app)
     win.grab_set()
     win.wait_window()

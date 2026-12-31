@@ -286,3 +286,57 @@ def test_cancel_changes_nothing_and_a_double_click_opens_it(window_world, monkey
             assert opened == [bold]
         finally:
             close(window)
+
+
+def test_change_is_greyed_until_something_differs(window_world, monkeypatch):
+    """GGF 2026-12-29: greyed when it cannot do anything."""
+    from nms_savecraft.gui import editfrigate
+
+    from .test_gui import close
+    live, settings, tmp_path = window_world
+    seen = {}
+
+    def answer(win, *_a):
+        parts = win.parts
+        seen["start"] = parts["change"].instate(["disabled"])
+        parts["stats"]["Combat"][0].set("71")
+        seen["stat"] = parts["change"].instate(["disabled"])
+        parts["stats"]["Combat"][0].set("lots")         # no number: on, to say why
+        seen["typo"] = parts["change"].instate(["disabled"])
+        parts["cancel"].invoke()
+    monkeypatch.setattr(tk.Toplevel, "grab_set", lambda self: None)
+    monkeypatch.setattr(tk.Toplevel, "wait_window", answer)
+    with testing.game_closed():
+        window = _open(live, settings, tmp_path)
+        try:
+            bold = next(c for c in window.snapshot.index.copies if c.asset.kind == "frigate")
+            assert editfrigate.edit_frigate(window, bold) is None
+        finally:
+            close(window)
+    assert seen == {"start": True, "stat": False, "typo": False}
+
+
+def test_without_game_data_change_is_greyed_and_its_traits_stay(window_world, monkeypatch):
+    """Review 2026-12-30: with no game data the traits can't be chosen, so they are its own:
+    Change stays greyed until something else differs, and a change keeps every trait."""
+    from nms_savecraft.gui import editfrigate
+
+    from .test_gui import close
+    live, settings, tmp_path = window_world
+    seen = {}
+
+    def answer(win, *_a):
+        seen["start"] = win.parts["change"].instate(["disabled"])
+        win.parts["cancel"].invoke()
+    monkeypatch.setattr(tk.Toplevel, "grab_set", lambda self: None)
+    monkeypatch.setattr(tk.Toplevel, "wait_window", answer)
+    with testing.game_closed():
+        window = _open(live, settings, tmp_path)
+        try:
+            import dataclasses
+            bold = next(c for c in window.snapshot.index.copies if c.asset.kind == "frigate")
+            window.snapshot = dataclasses.replace(window.snapshot, data=None)
+            editfrigate.edit_frigate(window, bold)
+        finally:
+            close(window)
+    assert seen == {"start": True}

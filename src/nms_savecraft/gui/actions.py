@@ -21,7 +21,7 @@ from nms_save_vault.core import api
 
 from .. import config, copies, edits, goto, held, present, share, storage, texts, travel, upgrades, writer
 from .. import appearance, construction, gates, knowledge, multitools, rewards, visited
-from .. import clipboard, freighter, parkbase, saveclip, systemgen, titles
+from .. import clipboard, freighter, howto, parkbase, saveclip, systemgen, titles
 from .. import settlements as settlements_
 from .. import songs as songs_
 from .. import missions as missions_
@@ -30,7 +30,8 @@ from . import messagebox
 from . import timing
 from . import learning
 from .learning import choose_kinds
-from .widgets import (centre_over, closes_on_escape, command_click_toggles, key_words,
+from .widgets import (centre_over, closes_on_escape, command_click_toggles, enter_answers,
+                      key_words,
                       native_dialog, px, wrap_to)
 from .waiting import counted, wait_cursor
 
@@ -500,7 +501,8 @@ def _hold(app, places: list[Place], make, reads: tuple = (),
     timing.log.info("change started: %s (%d save%s)", what, len(places),
                     "" if len(places) == 1 else "s")
     if mixes_platforms(app, places):
-        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app)
+        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app,
+                            watch=howto.message_link("one platform"))
         return None
     with change(app):
         return _hold_change(app, places, make, reads, into, title)
@@ -1812,7 +1814,8 @@ def run_made(app, places: list[Place], make) -> held.Change | None:
     if _working(app):
         return None
     if mixes_platforms(app, places):
-        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app)
+        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app,
+                            watch=howto.message_link("one platform"))
         return None
     with change(app):
         return _hold_change(app, places, make)
@@ -2502,7 +2505,8 @@ def one_platform(app, places) -> bool:
     """Whether changes of ``places`` may be made together and beside those waiting: of one
     platform (said once when not)."""
     if mixes_platforms(app, places):
-        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app)
+        messagebox.showinfo("One platform at a time", MIXED_PLATFORMS, parent=app,
+                            watch=howto.message_link("one platform"))
         return False
     return True
 
@@ -2861,9 +2865,23 @@ def choose_many(parent, app, question: str, names: list[str],
         win.destroy()
 
     box.bind("<Double-1>", lambda e: ok())
-    ttk.Button(frm, text=ok_words or pick_words(question), style="Accent.TButton",
-               command=ok).pack(side="right")
+    ok_btn = ttk.Button(frm, text=ok_words or pick_words(question), style="Accent.TButton",
+                        command=ok)
+    ok_btn.pack(side="right")
     ttk.Button(frm, text=cancel, command=win.destroy).pack(side="right", padx=6)
+
+    def picked_now(_e=None) -> None:
+        """OK greyed while nothing is picked, or what is picked cannot go (GGF 2026-12-29:
+        greyed when it cannot do anything), and why under the list."""
+        sel = sorted(int(i) for i in box.curselection())
+        no = next((why[i] for i in sel if why[i]), "")
+        text = f"That one cannot be picked: {no}." if no else (
+            refused if sel and not allowed(sel) else "")
+        ok_btn.state(["disabled"] if not sel or text else ["!disabled"])
+        said.configure(text=text)
+    box.bind("<<ListboxSelect>>", picked_now, add="+")
+    box.on_pick = picked_now            # as a selection calls it (a hidden window gets no event)
+    picked_now()
     closes_on_escape(win)
     win.nametowidget(".").after_idle(lambda: box.winfo_exists() and box.focus_force())
     centre_over(win, parent)
@@ -5957,12 +5975,27 @@ def set_currencies(app, place: Place) -> None:
     buttons = ttk.Frame(frm)
     buttons.grid(row=top + len(now), column=0, columnspan=1 + len(parts), sticky="e",
                  pady=(10, 0))
-    ttk.Button(buttons, text="Change", style="Accent.TButton", command=apply).pack(side="right")
+    change_btn = ttk.Button(buttons, text="Change", style="Accent.TButton", command=apply)
+    change_btn.pack(side="right")
+    win.change_btn = change_btn
+
+    def refresh(*_a) -> None:
+        """Change greyed while every amount is as the save has it (GGF 2026-12-29: greyed
+        when it cannot do anything)."""
+        try:
+            change_btn.state(["!disabled"] if any(changed(c, n) for c, n in entries)
+                             else ["disabled"])
+        except tk.TclError:
+            pass
+    for var in entries.values():
+        var.trace_add("write", refresh)
+    refresh()
     ttk.Button(buttons, text="Cancel", command=win.destroy).pack(side="right", padx=6)
     # "a button 'Collect all Quicksilver'": every other save's, into this one
     ttk.Button(buttons, text="Collect all Quicksilver", command=collect).pack(side="right",
                                                                               padx=(0, 12))
     closes_on_escape(win)           # as Cancel, before a click in it
+    enter_answers(win, change_btn, win.destroy)     # Enter: Change, or close if nothing changed
     centre_over(win, app)
 
 

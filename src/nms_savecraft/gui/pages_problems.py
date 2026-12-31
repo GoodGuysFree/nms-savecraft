@@ -42,8 +42,8 @@ FILE = "problems-v1.json"
 KEPT_MOST = 300
 #: How often the window looks for what the check found, in ms.
 COLLECT_MS = 150
-#: The marks: a problem's, and a warning's, lighter.
-PROBLEM_MARK, WARNING_MARK = "(!)", "(i)"
+#: The marks: a problem's, a suggestion's, and a warning's, lighter.
+PROBLEM_MARK, SUGGESTION_MARK, WARNING_MARK = "(!)", "(+)", "(i)"
 #: Why Fix it is greyed while the game runs.
 GAME_RUNS = "Close No Man's Sky to change anything."
 #: The table's columns: (id, heading, width at 96 dpi) (a table, its filters
@@ -54,9 +54,11 @@ COLUMNS = [("mark", PROBLEM_MARK, 40), ("save", "Save", 230), ("game", "Game", 9
 GAMES = {"base": "Main game", "expedition": "Expedition", "": ""}
 #: Every filter's first choice: no filter.
 ALL = "All"
-#: The Show filter's choices.
-SHOW_BOTH, SHOW_PROBLEMS, SHOW_WARNINGS = ("Problems and warnings", "Problems only",
-                                           "Warnings only")
+#: The Show filter's choices (SHOW_BOTH: everything).
+SHOW_BOTH, SHOW_PROBLEMS, SHOW_SUGGESTIONS, SHOW_WARNINGS, SHOW_FIXABLE = (
+    "Everything", "Problems only", "Suggestions only", "Warnings only",
+    "Problems and suggestions")
+SHOWS = (SHOW_BOTH, SHOW_PROBLEMS, SHOW_SUGGESTIONS, SHOW_WARNINGS, SHOW_FIXABLE)
 #: What the details say with no row selected, and why its buttons are greyed then.
 NOTHING_SELECTED = "Select a row to see it whole, with what Fix it does."
 SELECT_ONE = "select a row first"
@@ -64,6 +66,24 @@ SELECT_ONE = "select a row first"
 NO_PAGE = "no page shows this"
 NO_FIX = "Savecraft has no fix for this"
 A_WARNING = "a warning, something to know: nothing to fix"
+
+
+def _tier(p) -> str:
+    """"problem", "suggestion" or "warning"."""
+    return "warning" if p.warning else "suggestion" if p.suggestion else "problem"
+
+
+def _counted(p) -> bool:
+    """Counted beside Problems in the page list: problems only, never suggestions or
+    warnings."""
+    return _tier(p) == "problem"
+
+
+#: Each tier's mark, and the tiers each Show choice lists.
+MARKS = {"problem": PROBLEM_MARK, "suggestion": SUGGESTION_MARK, "warning": WARNING_MARK}
+SHOWN = {SHOW_BOTH: {"problem", "suggestion", "warning"}, SHOW_PROBLEMS: {"problem"},
+         SHOW_SUGGESTIONS: {"suggestion"}, SHOW_WARNINGS: {"warning"},
+         SHOW_FIXABLE: {"problem", "suggestion"}}
 
 
 def first_line(words: str) -> str:
@@ -254,8 +274,9 @@ class ProblemsPage(ttk.Frame):
         self.state_line = ttk.Label(self, style="Muted.TLabel")
         self.state_line.pack(anchor="w")
         legend = ttk.Label(self, style="Muted.TLabel", justify="left", text=(
-            f"{PROBLEM_MARK} a problem; {WARNING_MARK} a warning, something to know. Fix it "
-            "makes a change that waits for Apply All Changes; Go there shows it on its page."))
+            f"{PROBLEM_MARK} a problem; {SUGGESTION_MARK} a suggestion, something you may want "
+            f"to change; {WARNING_MARK} a warning, something to know. Fix it makes a change that "
+            "waits for Apply All Changes; Go there shows it on its page."))
         legend.pack(anchor="w", fill="x", pady=(2, 6))
         wrap_to(legend, self, pad=px(self, 20), floor=px(self, 300))
         # the filters (filterable - by the type of asset that is causing the
@@ -270,9 +291,10 @@ class ProblemsPage(ttk.Frame):
             box = ttk.Combobox(bar, state="readonly", width=width)
             box.pack(side="left")
             first = SHOW_BOTH if key == "show" else ALL
-            box.configure(values=[first] if key != "show" else
-                          [SHOW_BOTH, SHOW_PROBLEMS, SHOW_WARNINGS])
+            box.configure(values=[first] if key != "show" else list(SHOWS))
             value = kept.get(key)
+            if key == "show" and value not in SHOWS:    # a choice of an older version
+                value = first
             box.set(value if isinstance(value, str) and value and key != "save" else first)
             box.bind("<<ComboboxSelected>>", lambda e: self._filtered())
             self.boxes[key] = box
@@ -320,6 +342,9 @@ class ProblemsPage(ttk.Frame):
         self.go_btn.pack(side="left")
         self.fix_btn = ttk.Button(buttons, text="Fix it", command=self.fix_selected)
         self.fix_btn.pack(side="left", padx=(6, 0))
+        # the How-To video of the row's kind, in the browser (GGF 2026-12-31)
+        self.watch_btn = ttk.Button(buttons, text="Watch how", command=self.watch_selected)
+        self.watch_btn.pack(side="left", padx=(6, 0))
         self._details()
 
     @property
@@ -527,7 +552,7 @@ class ProblemsPage(ttk.Frame):
     def _done(self) -> None:
         self.checking = False
         self._left = 0
-        self.count = sum(1 for p in self.listed_problems() if not p[1].warning)
+        self.count = sum(1 for p in self.listed_problems() if _counted(p[1]))
         if self._added:                         # only what is new is written
             keep(getattr(self.app, "cache_dir", None), self._signature, self.kept, self._keys)
             self._added = False
@@ -554,11 +579,13 @@ class ProblemsPage(ttk.Frame):
     # --- what is listed --------------------------------------------------------------------
 
     def listed_problems(self) -> list[tuple]:
-        """(place, problem) of every save listed, in its order: problems before warnings."""
+        """(place, problem) of every save listed, in its order: problems, then suggestions, then
+        warnings."""
         out = []
         for place in [s.place for s in self.saves] + self.unreadable:
             found = self.shown_of(place)
-            out += [(place, p) for p in found if not p.warning]
+            out += [(place, p) for p in found if _counted(p)]
+            out += [(place, p) for p in found if p.suggestion and not p.warning]
             out += [(place, p) for p in found if p.warning]
         return out
 
@@ -583,8 +610,9 @@ class ProblemsPage(ttk.Frame):
         checked = [s.place for s in self.saves]
         found = [p for place in checked for p in self.shown_of(place)]
         n = len(checked)
-        bad = sum(1 for p in found if not p.warning)
-        warned = len(found) - bad
+        bad = sum(1 for p in found if _counted(p))
+        offered = sum(1 for p in found if p.suggestion and not p.warning)
+        warned = len(found) - bad - offered
         if self.checking:
             text = f"Checking the saves... {n - self._left} of {n}"
         elif not n:
@@ -593,7 +621,9 @@ class ProblemsPage(ttk.Frame):
             text = f"No problems found in {n} save{'s' if n != 1 else ''}."
         else:
             text = (f"{n} save{'s' if n != 1 else ''} checked: {bad} problem"
-                    f"{'s' if bad != 1 else ''}, {warned} warning{'s' if warned != 1 else ''}.")
+                    f"{'s' if bad != 1 else ''}, "
+                    + (f"{offered} suggestion{'s' if offered != 1 else ''}, " if offered else "")
+                    + f"{warned} warning{'s' if warned != 1 else ''}.")
         if self.unreadable:
             k = len(self.unreadable)
             text += f" {k} save{'s' if k != 1 else ''} can't be read."
@@ -643,9 +673,7 @@ class ProblemsPage(ttk.Frame):
             return False
         if self.game_box.get() != ALL and GAMES.get(p.context, "") != self.game_box.get():
             return False
-        show = self.show_box.get()
-        return not ((show == SHOW_PROBLEMS and p.warning) or (show == SHOW_WARNINGS
-                                                              and not p.warning))
+        return _tier(p) in SHOWN[self.show_box.get()] if self.show_box.get() in SHOWN else True
 
     def _filtered(self) -> None:
         """A filter changed: the table again, from its top; kept for the next start."""
@@ -676,7 +704,7 @@ class ProblemsPage(ttk.Frame):
                 iid = f"p{n}"
                 self.entries[iid] = (place, p)
                 tree.insert("", "end", iid=iid, tags=("warning",) if p.warning else (), values=(
-                    WARNING_MARK if p.warning else PROBLEM_MARK, self._label(place),
+                    MARKS[_tier(p)], self._label(place),
                     GAMES.get(p.context, ""), problems.asset_of(p), first_line(p.words),
                     "Yes" if p.fix and not p.warning else ""))
             self.sorter.again()
@@ -755,9 +783,39 @@ class ProblemsPage(ttk.Frame):
             if text.winfo_width() > px(self, 100):  # laid out: as many lines as the words take
                 text.fit()                          # (else at its first width, on its own)
         go, fix = self._why_not(entry)
-        for button, why in ((self.go_btn, go), (self.fix_btn, fix)):
+        watch = self._watch_why(entry)
+        for button, why in ((self.go_btn, go), (self.fix_btn, fix), (self.watch_btn, watch)):
             button.state(["disabled"] if why else ["!disabled"])
             itemactions.tip(button, why)
+
+    def _video_of(self, entry: tuple | None):
+        """The How-To video of ``entry``'s kind (howto.PROBLEM_VIDEOS), or None."""
+        from .. import howto
+        if entry is None:
+            return None
+        vid = howto.PROBLEM_VIDEOS.get(entry[1].kind)
+        return howto.videos().by_id(vid) if vid else None
+
+    def _watch_why(self, entry: tuple | None) -> str:
+        """Why Watch how is greyed for ``entry`` ("" when it is not)."""
+        from .. import howto
+        if entry is None:
+            return SELECT_ONE
+        video = self._video_of(entry)
+        if video is None:
+            return "no video shows this yet"
+        return "" if howto.videos().link(video) else howto.COMING_SOON
+
+    def watch_selected(self) -> str | None:
+        """Watch how: the How-To video of the row selected, in the browser; its link."""
+        from .. import howto
+        from .pages_howto import open_link
+        video = self._video_of(self.chosen())
+        link = howto.videos().link(video) if video is not None else None
+        if link is not None and not open_link(link):
+            self.app.set_status(f"Savecraft could not open your web browser: the video is at "
+                                f"{link}")
+        return link
 
     def _menu(self, iid: str):
         """A row's right-click menu: Go there and Fix it, greyed saying why."""
@@ -830,6 +888,10 @@ class ProblemsPage(ttk.Frame):
                 target.restore((place, ("egg", what[0]) if what else None, game))
             else:
                 target.restore((place, None, None, game))
+        elif page == "optimize":           # its save chosen: Remove duplicates is there
+            app.step()
+            app.pick_save(place)
+            app.show("optimize", record=False)
         elif page == "saves":
             app.step()
             app.pick_save(place)

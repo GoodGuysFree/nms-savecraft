@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .test_gui import app, world  # noqa: F401 - the fixtures
 
-BOTTOM = ["settings", "credits", "changelog"]
+BOTTOM = ["settings", "howto", "credits", "changelog"]
 
 
 def _bottom_edge(widget) -> int:

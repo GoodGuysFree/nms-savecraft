@@ -2450,8 +2450,58 @@ class ShipSlotsPage(ttk.Frame):
         copy = self._copy_of(card)
         missing = itemactions.OLDER if not self.live() else itemactions.READING if copy is None \
             else ""
-        return itemactions.beside_export(itemactions.of_asset(
+        groups = itemactions.beside_export(itemactions.of_asset(
             self.app, copy, here="shipslots", kind=card.asset.kind, missing=missing, slot=own), imp)
+        if card.corvette:               # its parts as text, then another player's station parts
+            groups[-1] = [*groups[-1], self._part_list_action(card), self._foreign_action(card)]
+        return groups
+
+    def foreign_why(self, card: shipslots.Card) -> str:
+        """Why Remove foreign parts... is greyed for ``card`` ("" when it is not)."""
+        if not self.live():
+            return itemactions.OLDER
+        if not card.designs:
+            return itemactions.UNLINKED
+        if self.root is None or not shipslots.foreign_parts(self.root, card.slot, self.context):
+            return shipslots.NO_FOREIGN
+        why = shipslots.refusal(self.root, card.slot, self.context)
+        return why or ""
+
+    def _part_list_action(self, card: shipslots.Card) -> itemactions.Action:
+        """Copy part list: the corvette's parts by name and count on the clipboard. Only
+        reads: also for an older version and while the game runs."""
+        why = "" if card.designs else shipslots.NO_DESIGN
+        return itemactions.Action(shipslots.PART_LIST_ACTION,
+                                  lambda: self.copy_part_list(card.slot), why)
+
+    def copy_part_list(self, slot: int) -> str | None:
+        """The corvette in ``slot``'s parts on the clipboard, one name and count a line; the
+        text, or None when it has none to list."""
+        card = self._card_of(slot)
+        if card is None or self.root is None or not card.corvette or not card.designs:
+            return None
+        text = shipslots.part_list(self.root, slot, self.context, self._data(),
+                                   self.ship_name(card) or f"Slot {slot + 1}")
+        self.app.clipboard_clear()
+        self.app.clipboard_append(text)
+        self.app.set_status(f"Copied the part list of {text.splitlines()[0]}")
+        return text
+
+    def _foreign_action(self, card: shipslots.Card) -> itemactions.Action:
+        return itemactions.Action(shipslots.FOREIGN_ACTION,
+                                  lambda: self.remove_foreign_parts(card.slot),
+                                  self.foreign_why(card), True)
+
+    def remove_foreign_parts(self, slot: int) -> None:
+        """Remove foreign parts...: the space-station parts another player's game put into the
+        corvette in ``slot`` taken out of its design, after the question
+        (shipslots.remove_foreign_parts), held. Live version only."""
+        card = self._card_of(slot)
+        if card is None or not card.corvette or self.foreign_why(card):
+            return
+        ctx = self.context
+        self._hold(lambda root: shipslots.remove_foreign_parts(root, slot, ctx),
+                   title="Remove foreign parts")
 
     def menu_entries(self, slot: int) -> list[tuple[str, object, bool]]:
         """The right-click menu of card ``slot``: (label, command, enabled)."""

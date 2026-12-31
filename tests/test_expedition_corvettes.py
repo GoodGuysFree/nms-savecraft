@@ -96,10 +96,11 @@ def test_an_expedition_s_workshop_draft_and_unused_design_are_listed():
     draft["Objects"] = [{"ObjectID": "^PART", "Timestamp": 1} for _ in range(12)]
     bases.append(draft)
     root = testing.obfuscated(on_expedition(_healthy_plain(), exp))
-    orphan, drafted = problems.corvettes(problems.Look(root))
+    (orphan,) = problems.corvettes(problems.Look(root))
+    (drafted,) = problems.corvette_drafts(problems.Look(root))
     assert orphan.context == drafted.context == "expedition"
     assert "design in the expedition is linked to slot 4" in orphan.words
-    assert drafted.warning and "workshop in the expedition holds" in drafted.words
+    assert drafted.suggestion and "workshop in the expedition holds" in drafted.words
 
 
 def test_a_save_s_mark_counts_the_expedition_s_corvette_problems():

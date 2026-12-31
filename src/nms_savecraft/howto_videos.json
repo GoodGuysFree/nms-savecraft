@@ -1,0 +1,605 @@
+{
+ "video_url": "https://www.youtube.com/watch?v=oRAnCJxYsV4",
+ "note": "One Unlisted YouTube video; a row's link is video_url + '&t=' + start (seconds). start null or video_url null: Watch is greyed ('coming soon').",
+ "videos": [
+  {
+   "id": "H01",
+   "question": "How to make your first edit and undo it",
+   "pages": [
+    "Saves",
+    "Changes"
+   ],
+   "keywords": "",
+   "start": 0
+  },
+  {
+   "id": "H02",
+   "question": "How to add units, nanites and quicksilver",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "money credits currency qs",
+   "start": 69
+  },
+  {
+   "id": "H03",
+   "question": "How to add materials and products to your inventory",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "items resources give spawn",
+   "start": 94
+  },
+  {
+   "id": "H04",
+   "question": "How to find your things, and how to do things",
+   "pages": [
+    "Find items",
+    "Assets",
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 141
+  },
+  {
+   "id": "H05",
+   "question": "How to open slots in your ship, multi-tool and exosuit",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "unlock slots inventory size",
+   "start": 172
+  },
+  {
+   "id": "H06",
+   "question": "How to supercharge slots",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 199
+  },
+  {
+   "id": "H07",
+   "question": "How to upgrade the class of your ship, multi-tool and freighter",
+   "pages": [
+    "Assets",
+    "Ship slots"
+   ],
+   "keywords": "upgrade s class",
+   "start": 230
+  },
+  {
+   "id": "H08",
+   "question": "How to add a technology",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 269
+  },
+  {
+   "id": "H09",
+   "question": "How to repair and recharge technology",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "fix broken damaged charge",
+   "start": 297
+  },
+  {
+   "id": "H10",
+   "question": "How to move and copy stacks between inventories and saves",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 327
+  },
+  {
+   "id": "H11",
+   "question": "How to sort an inventory and rename storage containers",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 376
+  },
+  {
+   "id": "H12",
+   "question": "How to install or pack a technology",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 410
+  },
+  {
+   "id": "H13",
+   "question": "How to put supercharged slots back where the game has them",
+   "pages": [
+    "Inventories"
+   ],
+   "keywords": "",
+   "start": 445
+  },
+  {
+   "id": "H14",
+   "question": "How to edit a ship's name, colours and stats, and fix its authentication",
+   "pages": [
+    "Ship slots",
+    "Problems"
+   ],
+   "keywords": "rename colour color seed stats authenticated",
+   "start": 477
+  },
+  {
+   "id": "H15",
+   "question": "How to change a ship's type",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "",
+   "start": 539
+  },
+  {
+   "id": "H16",
+   "question": "How to make a new ship",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "",
+   "start": 575
+  },
+  {
+   "id": "H17",
+   "question": "How to change a Fabricator ship's parts and paint",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "",
+   "start": 614
+  },
+  {
+   "id": "H18",
+   "question": "How to move, swap, copy and archive ships",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "archive swap",
+   "start": 660
+  },
+  {
+   "id": "H21",
+   "question": "How to copy and fix corvettes",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "corvette design draft",
+   "start": 705
+  },
+  {
+   "id": "H22",
+   "question": "How to give a ship the look of another",
+   "pages": [
+    "Ship slots"
+   ],
+   "keywords": "appearance shape",
+   "start": 754
+  },
+  {
+   "id": "H23",
+   "question": "How to store, copy and restyle multi-tools",
+   "pages": [
+    "Multi-tools"
+   ],
+   "keywords": "voltaic staff translucent rack",
+   "start": 779
+  },
+  {
+   "id": "H25",
+   "question": "How to edit a companion's classes, traits and name",
+   "pages": [
+    "Eggs/Companions"
+   ],
+   "keywords": "pet companion xeno arena",
+   "start": 828
+  },
+  {
+   "id": "H26",
+   "question": "How to unlock companion slots, hatch eggs and release companions",
+   "pages": [
+    "Eggs/Companions"
+   ],
+   "keywords": "pet egg hatch release",
+   "start": 870
+  },
+  {
+   "id": "H27",
+   "question": "How to edit and repair a frigate",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 911
+  },
+  {
+   "id": "H28",
+   "question": "How to edit your freighter's name and stats",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 951
+  },
+  {
+   "id": "H29",
+   "question": "How to copy or move a ship, multi-tool or companion to another save",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 992
+  },
+  {
+   "id": "H30",
+   "question": "How to copy a base to another save",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 1030
+  },
+  {
+   "id": "H31",
+   "question": "How to copy things from an expedition to your main game",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 1066
+  },
+  {
+   "id": "H32",
+   "question": "How to paste things into several saves at once",
+   "pages": [
+    "Assets",
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1094
+  },
+  {
+   "id": "H33",
+   "question": "How to share ships, bases and more with friends",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "export import file share",
+   "start": 1121
+  },
+  {
+   "id": "H34",
+   "question": "How to copy, export and import outfits",
+   "pages": [
+    "Outfits"
+   ],
+   "keywords": "",
+   "start": 1160
+  },
+  {
+   "id": "H35",
+   "question": "How to park things in storage and fetch them back",
+   "pages": [
+    "Assets",
+    "Storage",
+    "Inventories"
+   ],
+   "keywords": "storage park",
+   "start": 1195
+  },
+  {
+   "id": "H36",
+   "question": "How to unlock expedition, Twitch and Quicksilver rewards",
+   "pages": [
+    "Unlocks"
+   ],
+   "keywords": "rewards twitch expedition quicksilver unlock",
+   "start": 1237
+  },
+  {
+   "id": "H37",
+   "question": "How to learn recipes, words and glyphs",
+   "pages": [
+    "Unlocks"
+   ],
+   "keywords": "recipes words glyphs learn",
+   "start": 1281
+  },
+  {
+   "id": "H38",
+   "question": "How to unlock and use titles and banners",
+   "pages": [
+    "Unlocks",
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1331
+  },
+  {
+   "id": "H39",
+   "question": "How to unlock purple systems and a pilot slot",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1367
+  },
+  {
+   "id": "H40",
+   "question": "How to get unstuck and travel anywhere",
+   "pages": [
+    "Saves",
+    "Assets"
+   ],
+   "keywords": "stuck teleport travel planet coordinates glyphs",
+   "start": 1397
+  },
+  {
+   "id": "H42",
+   "question": "How to fix a stuck mission",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "mission quest stuck",
+   "start": 1448
+  },
+  {
+   "id": "H43",
+   "question": "How to teach a save what another save knows",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1491
+  },
+  {
+   "id": "H44",
+   "question": "How to rename and duplicate a save",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1516
+  },
+  {
+   "id": "H45",
+   "question": "How to copy a settlement or a ByteBeat song",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "",
+   "start": 1546
+  },
+  {
+   "id": "H46",
+   "question": "How to free terrain edits and keep digs near your bases",
+   "pages": [
+    "Terrain"
+   ],
+   "keywords": "terrain edits digs",
+   "start": 1575
+  },
+  {
+   "id": "H47",
+   "question": "How to shrink a save, stay under the base parts limit, and remove an ended expedition",
+   "pages": [
+    "Optimize"
+   ],
+   "keywords": "size base parts limit expedition",
+   "start": 1635
+  },
+  {
+   "id": "H49",
+   "question": "How to fix problems in your saves",
+   "pages": [
+    "Problems"
+   ],
+   "keywords": "problems fix",
+   "start": 1688
+  },
+  {
+   "id": "H50",
+   "question": "How to back up your saves",
+   "pages": [
+    "Settings"
+   ],
+   "keywords": "backup zip vault",
+   "start": 1736
+  },
+  {
+   "id": "H51",
+   "question": "How to compare old versions and get something back",
+   "pages": [
+    "History",
+    "Changes"
+   ],
+   "keywords": "",
+   "start": 1769
+  },
+  {
+   "id": "H52",
+   "question": "How to undo a change you already applied",
+   "pages": [
+    "Changes"
+   ],
+   "keywords": "undo revert",
+   "start": 1808
+  },
+  {
+   "id": "H53",
+   "question": "How to thin the vault and pin a version",
+   "pages": [
+    "History"
+   ],
+   "keywords": "",
+   "start": 1836
+  },
+  {
+   "id": "H54",
+   "question": "How to update and install Savecraft",
+   "pages": [
+    "Settings"
+   ],
+   "keywords": "update install",
+   "start": 1860
+  },
+  {
+   "id": "H55",
+   "question": "How to report a bug",
+   "pages": [
+    "Settings"
+   ],
+   "keywords": "bug report errors log",
+   "start": 1898
+  },
+  {
+   "id": "H57",
+   "question": "How to see every system you visited",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 1916
+  },
+  {
+   "id": "H58",
+   "question": "How to use the Assets page",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 1937
+  },
+  {
+   "id": "H59",
+   "question": "How to see every copy of a ship, companion or base across your saves",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "",
+   "start": 1982
+  },
+  {
+   "id": "H60",
+   "question": "How to rename and delete ships and other assets",
+   "pages": [
+    "Assets",
+    "Ship slots"
+   ],
+   "keywords": "",
+   "start": 2005
+  },
+  {
+   "id": "H61",
+   "question": "How to find a system you lost",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "lost system find",
+   "start": 2039
+  },
+  {
+   "id": "H62",
+   "question": "How to move your things between Xbox and Steam or GOG",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "xbox steam gog transfer cross platform",
+   "start": 2091
+  },
+  {
+   "id": "H63",
+   "question": "How to get back a ship you lost or deleted",
+   "pages": [
+    "Ship slots",
+    "History"
+   ],
+   "keywords": "lost ship deleted sold recover",
+   "start": 2128
+  },
+  {
+   "id": "H64",
+   "question": "How to fix being stuck as an orb after Our Journey Continues expedition",
+   "pages": [
+    "Problems"
+   ],
+   "keywords": "orb stuck appearance modifier",
+   "start": 2161
+  },
+  {
+   "id": "H65",
+   "question": "How to clean up your teleporter list",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "teleporter list cleanup",
+   "start": 2190
+  },
+  {
+   "id": "H66",
+   "question": "How to remove save beacons, save points and Geobays you left behind",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "save beacon geobay",
+   "start": 2216
+  },
+  {
+   "id": "H67",
+   "question": "How to remove other players' bases from your save, and why you should",
+   "pages": [
+    "Terrain"
+   ],
+   "keywords": "other players bases terrain",
+   "start": 2248
+  },
+  {
+   "id": "H68",
+   "question": "How to fix broken or invisible eggs",
+   "pages": [
+    "Problems",
+    "Eggs/Companions"
+   ],
+   "keywords": "egg invisible broken",
+   "start": 2294
+  },
+  {
+   "id": "H69",
+   "question": "How to set squadron pilot traits",
+   "pages": [
+    "Assets"
+   ],
+   "keywords": "squadron pilot traits",
+   "start": 2331
+  },
+  {
+   "id": "H70",
+   "question": "How to get a title's items",
+   "pages": [
+    "Unlocks"
+   ],
+   "keywords": "title items",
+   "start": 2366
+  },
+  {
+   "id": "H71",
+   "question": "How to see your save's raw data",
+   "pages": [
+    "Saves"
+   ],
+   "keywords": "raw json data",
+   "start": 2396
+  }
+ ]
+}
